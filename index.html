@@ -12,6 +12,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:image" content="https://betajulio.github.io/site-retorica/imagens/logo_not_zap.jpg">
 <title>Retórica — Classic Rock</title>
+<script src="seasonal-theme.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cinzel:wght@400;700;900&family=IM+Fell+English+SC&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <script>
 (function(){
@@ -2509,9 +2510,7 @@ const EASTER_SUNDAYS = {
   2031: '2031-04-13',
   2032: '2032-03-28'
 };
-const SEASON_WINDOW_DAYS = 10;
-const EASTER_OVERRIDE_START = '2026-04-13';
-const EASTER_OVERRIDE_END = '2026-04-23';
+const SEASON_WINDOW_DAYS = 20;
 
 function dateKeyBR(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
@@ -2522,27 +2521,27 @@ function inRange(date, start, end) {
   return key >= start && key <= end;
 }
 
-function rangeAround(dateLike, days = SEASON_WINDOW_DAYS) {
+function rangeAround(dateLike, daysBefore = SEASON_WINDOW_DAYS, daysAfter = SEASON_WINDOW_DAYS) {
   const center = new Date(`${dateLike}T12:00:00`);
   const start = new Date(center);
   const end = new Date(center);
-  start.setDate(start.getDate() - days);
-  end.setDate(end.getDate() + days);
+  start.setDate(start.getDate() - daysBefore);
+  end.setDate(end.getDate() + daysAfter);
   return { start: dateKeyBR(start), end: dateKeyBR(end) };
 }
 
 function getSeasonalTheme(date = new Date()) {
+  if (window.RetoricaSeasonal && typeof window.RetoricaSeasonal.getActiveTheme === 'function') {
+    return window.RetoricaSeasonal.getActiveTheme(date);
+  }
   const year = date.getFullYear();
   const easter = EASTER_SUNDAYS[year];
-  if (inRange(date, EASTER_OVERRIDE_START, EASTER_OVERRIDE_END)) {
-    return { key: 'pascoa', image: 'imagens/pacoa.png' };
-  }
-  const christmasRange = rangeAround(`${year}-12-25`);
+  const christmasRange = rangeAround(`${year}-12-25`, SEASON_WINDOW_DAYS, 3);
   if (inRange(date, christmasRange.start, christmasRange.end)) {
     return { key: 'natal', image: 'imagens/natal.png' };
   }
-  const newYearCurrent = rangeAround(`${year}-01-01`);
-  const newYearNext = rangeAround(`${year + 1}-01-01`);
+  const newYearCurrent = rangeAround(`${year}-01-01`, 3, SEASON_WINDOW_DAYS);
+  const newYearNext = rangeAround(`${year + 1}-01-01`, 3, SEASON_WINDOW_DAYS);
   if (inRange(date, newYearCurrent.start, newYearCurrent.end) || inRange(date, newYearNext.start, newYearNext.end)) {
     return { key: 'ano-novo', image: 'imagens/anonovo.png' };
   }
@@ -2635,19 +2634,41 @@ try {
   }
 } catch (e) {}
 
-function getActiveHeroCarouselItems() {
-  return heroCarouselMode === 'members' ? HERO_CAROUSEL_ITEMS_MEMBERS : HERO_CAROUSEL_ITEMS;
+function getActiveHeroCarouselItems(isNatal = false) {
+  if (!isNatal) {
+    return heroCarouselMode === 'members' ? HERO_CAROUSEL_ITEMS_MEMBERS : HERO_CAROUSEL_ITEMS;
+  }
+  const natalLogoItem = { id: 'retorica_natal', name: 'Retórica — Feliz Natal', image: 'imagens/natal.png', song: 'Natal Classic Rock' };
+  const natalMembers = HERO_CAROUSEL_ITEMS_MEMBERS
+    .filter(item => item.id !== 'retorica')
+    .map(item => ({
+      ...item,
+      image: item.image.startsWith('imagens/members/')
+        ? item.image.replace('imagens/members/', 'imagens/members/natal/')
+        : item.image
+    }));
+
+  if (heroCarouselMode === 'members') {
+    return [natalLogoItem, ...natalMembers];
+  }
+  const natalBands = HERO_CAROUSEL_ITEMS
+    .filter(item => item.id !== 'retorica')
+    .map(item => ({ ...item, needsBandHat: true }));
+  const natalBandGroup = natalMembers.find(m => m.id === 'member_banda_juntos');
+  return natalBandGroup
+    ? [natalLogoItem, natalBandGroup, ...natalBands]
+    : [natalLogoItem, ...natalBands];
 }
 
-function preloadHeroCarouselImages() {
-  const items = getActiveHeroCarouselItems();
+function preloadHeroCarouselImages(isNatal = false) {
+  const items = getActiveHeroCarouselItems(isNatal);
   items.forEach(item => {
     const img = new Image();
     img.src = item.image;
   });
 }
 
-function updateHeroWrapLayout(itemId) {
+function updateHeroWrapLayout(itemId, needsBandHat = false) {
   const wrap = document.getElementById('heroLogoCarouselWrap');
   if (wrap) {
     const isBand = itemId === 'member_banda_juntos' || itemId === 'member_antiga_banda_juntos' ||
@@ -2658,12 +2679,25 @@ function updateHeroWrapLayout(itemId) {
     } else {
       wrap.classList.remove('is-wide-band');
     }
+    let bandHat = wrap.querySelector('.retorica-hero-band-hat');
+    if (needsBandHat) {
+      if (!bandHat) {
+        bandHat = document.createElement('img');
+        bandHat.src = 'imagens/natal/santa_hat.png';
+        bandHat.alt = '';
+        bandHat.className = 'retorica-hero-band-hat';
+        bandHat.setAttribute('aria-hidden', 'true');
+        wrap.appendChild(bandHat);
+      }
+    } else if (bandHat) {
+      bandHat.remove();
+    }
   }
 }
 
-function startHeroLogoCarousel() {
+function startHeroLogoCarousel(isNatal = false) {
   stopHeroLogoCarousel();
-  preloadHeroCarouselImages();
+  preloadHeroCarouselImages(isNatal);
 
   const imgA = document.getElementById('heroInstrumentsImage');
   const imgB = document.getElementById('heroInstrumentsImageNext');
@@ -2674,7 +2708,7 @@ function startHeroLogoCarousel() {
   heroCarouselTimer = setInterval(() => {
     if (document.hidden) return; // Pausa se a janela estiver minimizada ou em segundo plano
 
-    const items = getActiveHeroCarouselItems();
+    const items = getActiveHeroCarouselItems(isNatal);
     heroCarouselIndex = (heroCarouselIndex + 1) % items.length;
     const nextItem = items[heroCarouselIndex];
 
@@ -2683,7 +2717,7 @@ function startHeroLogoCarousel() {
 
     nextImg.src = nextItem.image;
     nextImg.alt = `Logo ${nextItem.name} - Retórica`;
-    updateHeroWrapLayout(nextItem.id);
+    updateHeroWrapLayout(nextItem.id, !!nextItem.needsBandHat);
 
     // Transição suave com dissolvência (crossfade)
     nextImg.classList.add('active');
@@ -2691,7 +2725,7 @@ function startHeroLogoCarousel() {
 
     const hero = document.getElementById('hero');
     if (hero) {
-      hero.dataset.season = nextItem.id === 'retorica' ? 'none' : 'carousel-' + nextItem.id;
+      hero.dataset.season = isNatal ? 'natal' : (nextItem.id === 'retorica' ? 'none' : 'carousel-' + nextItem.id);
     }
 
     heroCarouselActiveLayer = heroCarouselActiveLayer === 0 ? 1 : 0;
@@ -2728,7 +2762,7 @@ async function syncHeroCarouselTimingFromFirestore() {
 
       if (changed) {
         const seasonalTheme = getSeasonalTheme();
-        if (seasonalTheme.key === 'none') {
+        if (seasonalTheme.key === 'none' || seasonalTheme.key === 'natal') {
           applySeasonalHeroTheme();
         }
       }
@@ -2765,8 +2799,20 @@ function applySeasonalHeroTheme() {
 
   // 1. Previews forçados pela URL (testes do administrador)
   if (forcedTheme && forcedMap[forcedTheme]) {
+    if (forcedTheme === 'natal') {
+      hero.dataset.season = 'natal';
+      const natalItems = getActiveHeroCarouselItems(true);
+      imgA.src = natalItems[0].image;
+      updateHeroWrapLayout(natalItems[0].id, !!natalItems[0].needsBandHat);
+      imgA.classList.add('active');
+      if (imgB) imgB.classList.remove('active');
+      heroCarouselIndex = 0;
+      heroCarouselActiveLayer = 0;
+      startHeroLogoCarousel(true);
+      return;
+    }
     stopHeroLogoCarousel();
-    updateHeroWrapLayout(null);
+    updateHeroWrapLayout(null, false);
     const theme = forcedMap[forcedTheme];
     hero.dataset.season = theme.key;
     imgA.src = theme.image;
@@ -2778,7 +2824,8 @@ function applySeasonalHeroTheme() {
     const bandItem = HERO_CAROUSEL_ITEMS.find(b => b.id === forcedBand);
     if (bandItem) {
       stopHeroLogoCarousel();
-      updateHeroWrapLayout(bandItem.id);
+      const isNatalNow = getSeasonalTheme().key === 'natal';
+      updateHeroWrapLayout(bandItem.id, isNatalNow);
       hero.dataset.season = 'band-' + bandItem.id;
       imgA.src = bandItem.image;
       imgA.classList.add('active');
@@ -2790,20 +2837,36 @@ function applySeasonalHeroTheme() {
     const memberItem = HERO_CAROUSEL_ITEMS_MEMBERS.find(m => m.id === forcedMember);
     if (memberItem) {
       stopHeroLogoCarousel();
-      updateHeroWrapLayout(memberItem.id);
+      const isNatalNow = getSeasonalTheme().key === 'natal';
+      const memberImgSrc = (isNatalNow && memberItem.image.startsWith('imagens/members/'))
+        ? memberItem.image.replace('imagens/members/', 'imagens/members/natal/')
+        : memberItem.image;
+      updateHeroWrapLayout(memberItem.id, false);
       hero.dataset.season = 'member-' + memberItem.id;
-      imgA.src = memberItem.image;
+      imgA.src = memberImgSrc;
       imgA.classList.add('active');
       if (imgB) imgB.classList.remove('active');
       return;
     }
   }
 
-  // 2. Precedência Máxima: Datas Comemorativas Sazonais (NUNCA são sobrepostas)
+  // 2. Precedência Máxima: Datas Comemorativas Sazonais
   const seasonalTheme = getSeasonalTheme();
+  if (seasonalTheme.key === 'natal') {
+    hero.dataset.season = 'natal';
+    const natalItems = getActiveHeroCarouselItems(true);
+    imgA.src = natalItems[0].image;
+    updateHeroWrapLayout(natalItems[0].id, !!natalItems[0].needsBandHat);
+    imgA.classList.add('active');
+    if (imgB) imgB.classList.remove('active');
+    heroCarouselIndex = 0;
+    heroCarouselActiveLayer = 0;
+    startHeroLogoCarousel(true);
+    return;
+  }
   if (seasonalTheme.key !== 'none') {
     stopHeroLogoCarousel();
-    updateHeroWrapLayout(null);
+    updateHeroWrapLayout(null, false);
     hero.dataset.season = seasonalTheme.key;
     imgA.src = seasonalTheme.image;
     imgA.classList.add('active');
@@ -2813,15 +2876,19 @@ function applySeasonalHeroTheme() {
 
   // 3. Carrossel Automático (Bandas ou Membros conforme heroCarouselMode configurado)
   hero.dataset.season = 'none';
-  const activeItems = getActiveHeroCarouselItems();
+  const activeItems = getActiveHeroCarouselItems(false);
   imgA.src = activeItems[0].image;
-  updateHeroWrapLayout(activeItems[0].id);
+  updateHeroWrapLayout(activeItems[0].id, false);
   imgA.classList.add('active');
   if (imgB) imgB.classList.remove('active');
   heroCarouselIndex = 0;
   heroCarouselActiveLayer = 0;
-  startHeroLogoCarousel();
+  startHeroLogoCarousel(false);
 }
+
+window.addEventListener('retorica:seasonal-updated', () => {
+  applySeasonalHeroTheme();
+});
 
 function getNextSaturdayInfo() {
   const ref = new Date();

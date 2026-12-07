@@ -3060,83 +3060,197 @@ EASTER_SUNDAYS = {
     2031: "2031-04-13",
     2032: "2032-03-28"
 }
-SEASON_WINDOW_DAYS = 10
-EASTER_OVERRIDE_START = "2026-04-13"
-EASTER_OVERRIDE_END = "2026-04-23"
+SEASON_WINDOW_DAYS = 20
+SEASONAL_LOGO_MAP = {
+    "natal": "https://betajulio.github.io/site-retorica/imagens/natal.png",
+    "ano-novo": "https://betajulio.github.io/site-retorica/imagens/anonovo.png",
+    "anonovo": "https://betajulio.github.io/site-retorica/imagens/anonovo.png",
+    "pascoa": "https://betajulio.github.io/site-retorica/imagens/pacoa.png",
+    "junina": "https://betajulio.github.io/site-retorica/imagens/festajunina.png",
+    "festajunina": "https://betajulio.github.io/site-retorica/imagens/festajunina.png",
+    "independencia": "https://betajulio.github.io/site-retorica/imagens/independencia.png",
+    "halloween": "https://betajulio.github.io/site-retorica/imagens/halloween.png",
+    "default": "https://betajulio.github.io/site-retorica/imagens/logo_not_zap.jpg"
+}
 
-def get_current_band_logo_url(db=None):
-    """Retorna dinamicamente o logo atual da banda (respeitando datas especiais e override do admin)."""
+DEFAULT_SEASONAL_ZAP_MESSAGES = {
+    "natal": (
+        "🎄🎅 *CLIMA DE NATAL NO AR NA RETÓRICA!* 🎸❄️\n\n"
+        "Ho ho ho, banda! O site oficial da Retórica entrou em *modo especial de Natal*, com neve caindo, logo natalino e a galera toda no clima de fim de ano!\n\n"
+        "🎁 Aproveitem para conferir o visual natalino, votar nas sugestões e manter o rock aceso neste Natal! 🤘\n\n"
+        f"🌐 *Acesse o site:* {SITE_URL}"
+    ),
+    "anonovo": (
+        "🥂🎆 *ESPECIAL DE ANO NOVO NA RETÓRICA!* 🎸✨\n\n"
+        "Que venha um ano novo cheio de rock clássico, ótimos ensaios e muita música boa! O site oficial já entrou no tema de *Ano Novo*.\n\n"
+        "🤘 Bora começar o ano no volume máximo!\n\n"
+        f"🌐 *Acesse o site:* {SITE_URL}"
+    ),
+    "pascoa": (
+        "🐰🍫 *TEMA DE PÁSCOA NO AR NA RETÓRICA!* 🎸\n\n"
+        "Pessoal, o site da banda já está no clima especial de *Páscoa*! Desejamos uma ótima Páscoa a todos os integrantes e famílias.\n\n"
+        "🤘 Muito rock e chocolate!\n\n"
+        f"🌐 *Acesse o site:* {SITE_URL}"
+    ),
+    "festajunina": (
+        "🌽🔥 *ARRAIÁ DO ROCK — FESTA JUNINA NA RETÓRICA!* 🎸\n\n"
+        "Olha a cobra... é mentira! Mas o tema de *Festa Junina* no site da Retórica é verdade! Confira o visual temático no ar.\n\n"
+        "🤘 Bom arraiá e muito classic rock!\n\n"
+        f"🌐 *Acesse o site:* {SITE_URL}"
+    ),
+    "independencia": (
+        "🇧🇷🎸 *SEMANA DA INDEPENDÊNCIA NA RETÓRICA!* 🤘\n\n"
+        "O site oficial da banda entrou no tema especial de *7 de Setembro (Independência do Brasil)*! Confiram o visual comemorativo no ar.\n\n"
+        f"🌐 *Acesse o site:* {SITE_URL}"
+    ),
+    "halloween": (
+        "🎃👻 *HALLOWEEN DO ROCK NA RETÓRICA!* 🎸🦇\n\n"
+        "Doces ou travessuras? Por aqui é *muito Rock & Metal*! O tema especial de *Halloween* já está ativo no site oficial da banda.\n\n"
+        "🤘 Confiram o visual sombrio no ar!\n\n"
+        f"🌐 *Acesse o site:* {SITE_URL}"
+    ),
+}
+
+def normalize_seasonal_theme_key(raw_key):
+    k = str(raw_key or "").strip().lower()
+    if k in ("ano-novo", "anonovo"):
+        return "anonovo"
+    if k in ("junina", "festajunina"):
+        return "festajunina"
+    if k in ("natal", "pascoa", "independencia", "halloween"):
+        return k
+    return "default"
+
+def get_active_seasonal_theme_info(db=None):
+    """Retorna (theme_key, logo_url, cfg_data) respeitando daysBefore/daysAfter e override em config/seasonalTheme."""
+    cfg_data = {}
+    days_before = SEASON_WINDOW_DAYS
+    days_after = SEASON_WINDOW_DAYS
+
     if db:
         try:
             cfg = db.collection("config").document("seasonalTheme").get()
             if cfg.exists:
-                data = cfg.to_dict() or {}
-                forced = data.get("theme")
-                forced_map = {
-                    "natal": "https://betajulio.github.io/site-retorica/imagens/natal.png",
-                    "ano-novo": "https://betajulio.github.io/site-retorica/imagens/anonovo.png",
-                    "anonovo": "https://betajulio.github.io/site-retorica/imagens/anonovo.png",
-                    "pascoa": "https://betajulio.github.io/site-retorica/imagens/pacoa.png",
-                    "junina": "https://betajulio.github.io/site-retorica/imagens/festajunina.png",
-                    "festajunina": "https://betajulio.github.io/site-retorica/imagens/festajunina.png",
-                    "independencia": "https://betajulio.github.io/site-retorica/imagens/independencia.png",
-                    "halloween": "https://betajulio.github.io/site-retorica/imagens/halloween.png",
-                    "default": "https://betajulio.github.io/site-retorica/imagens/logo_not_zap.jpg"
-                }
-                if forced in forced_map:
-                    return forced_map[forced]
+                cfg_data = cfg.to_dict() or {}
+                if cfg_data.get("daysBefore") is not None:
+                    days_before = max(0, min(60, safe_int(cfg_data.get("daysBefore"), SEASON_WINDOW_DAYS)))
+                if cfg_data.get("daysAfter") is not None:
+                    days_after = max(0, min(60, safe_int(cfg_data.get("daysAfter"), SEASON_WINDOW_DAYS)))
+                forced = str(cfg_data.get("theme") or "auto").strip().lower()
+                if forced and forced != "auto" and forced in SEASONAL_LOGO_MAP:
+                    norm_key = normalize_seasonal_theme_key(forced)
+                    return norm_key, SEASONAL_LOGO_MAP[forced], cfg_data
         except Exception as e:
             print(f"Erro ao consultar config seasonalTheme: {e}")
 
     now = now_sp().date()
     year = now.year
 
-    def in_date_range(center_date_str, days=SEASON_WINDOW_DAYS):
+    def in_date_range(center_date_str, before_d=days_before, after_d=days_after):
         try:
             parts = [int(x) for x in center_date_str.split("-")]
             center = datetime(parts[0], parts[1], parts[2]).date()
-            start = center - timedelta(days=days)
-            end = center + timedelta(days=days)
+            start = center - timedelta(days=before_d)
+            end = center + timedelta(days=after_d)
             return start <= now <= end
         except Exception:
             return False
 
-    # Páscoa Override
-    try:
-        easter_ov_start = datetime.strptime(EASTER_OVERRIDE_START, "%Y-%m-%d").date()
-        easter_ov_end = datetime.strptime(EASTER_OVERRIDE_END, "%Y-%m-%d").date()
-        if easter_ov_start <= now <= easter_ov_end:
-            return "https://betajulio.github.io/site-retorica/imagens/pacoa.png"
-    except Exception:
-        pass
+    # Natal (25/12): inicia days_before antes e cede ao Ano Novo em 29/12
+    if in_date_range(f"{year}-12-25", days_before, min(days_after, 3)):
+        return "natal", SEASONAL_LOGO_MAP["natal"], cfg_data
 
-    # Natal
-    if in_date_range(f"{year}-12-25"):
-        return "https://betajulio.github.io/site-retorica/imagens/natal.png"
-
-    # Ano Novo
-    if in_date_range(f"{year}-01-01") or in_date_range(f"{year+1}-01-01"):
-        return "https://betajulio.github.io/site-retorica/imagens/anonovo.png"
+    # Ano Novo (01/01): inicia em 29/12 e segue até days_after depois
+    if in_date_range(f"{year}-01-01", min(days_before, 3), days_after) or in_date_range(f"{year+1}-01-01", min(days_before, 3), days_after):
+        return "anonovo", SEASONAL_LOGO_MAP["anonovo"], cfg_data
 
     # Páscoa pelo calendário
     easter_date = EASTER_SUNDAYS.get(year)
     if easter_date and in_date_range(easter_date):
-        return "https://betajulio.github.io/site-retorica/imagens/pacoa.png"
+        return "pascoa", SEASONAL_LOGO_MAP["pascoa"], cfg_data
 
     # Festa Junina
     if in_date_range(f"{year}-06-24"):
-        return "https://betajulio.github.io/site-retorica/imagens/festajunina.png"
+        return "festajunina", SEASONAL_LOGO_MAP["festajunina"], cfg_data
 
     # Independência
     if in_date_range(f"{year}-09-07"):
-        return "https://betajulio.github.io/site-retorica/imagens/independencia.png"
+        return "independencia", SEASONAL_LOGO_MAP["independencia"], cfg_data
 
     # Halloween
     if in_date_range(f"{year}-10-31"):
-        return "https://betajulio.github.io/site-retorica/imagens/halloween.png"
+        return "halloween", SEASONAL_LOGO_MAP["halloween"], cfg_data
 
-    # Padrão
-    return "https://betajulio.github.io/site-retorica/imagens/logo_not_zap.jpg"
+    return "default", SEASONAL_LOGO_MAP["default"], cfg_data
+
+def get_current_band_logo_url(db=None):
+    """Retorna dinamicamente o logo atual da banda (respeitando datas especiais e override do admin)."""
+    _, logo_url, _ = get_active_seasonal_theme_info(db)
+    return logo_url
+
+def send_seasonal_theme_announcement(db, theme_key, custom_message=None, mark_notified=True):
+    norm_key = normalize_seasonal_theme_key(theme_key)
+    if norm_key == "default":
+        return {"ok": False, "error": "Nenhum tema comemorativo selecionado."}
+    cfg_ref = db.collection("config").document("seasonalTheme")
+    cfg_snap = cfg_ref.get()
+    cfg_data = (cfg_snap.to_dict() or {}) if cfg_snap.exists else {}
+    saved_msgs = cfg_data.get("messages") if isinstance(cfg_data.get("messages"), dict) else {}
+
+    msg = str(custom_message or "").strip() or str(saved_msgs.get(norm_key) or "").strip() or DEFAULT_SEASONAL_ZAP_MESSAGES.get(norm_key, "")
+    if not msg:
+        return {"ok": False, "error": "Mensagem vazia para o tema."}
+
+    logo_url = SEASONAL_LOGO_MAP.get(norm_key, SEASONAL_LOGO_MAP["default"])
+    res = send_wa_image(logo_url, msg) if logo_url else send_wa_message(msg)
+    if res.get("ok") and mark_notified:
+        now_local = now_sp()
+        notified_id = f"{now_local.year}-{norm_key}"
+        cfg_ref.set({
+            "lastNotifiedKey": notified_id,
+            "lastNotifiedAt": firestore.SERVER_TIMESTAMP,
+        }, merge=True)
+    return {"ok": bool(res.get("ok")), "detail": res.get("detail", ""), "theme": norm_key, "msg": msg}
+
+@https_fn.on_request()
+def admin_trigger_seasonal_theme_zap(req: https_fn.Request) -> https_fn.Response:
+    """Dispara manualmente a mensagem editável de um tema comemorativo no WhatsApp."""
+    if req.method == "OPTIONS":
+        return json_response({}, 204)
+    token = (req.args.get("token") or req.headers.get("x-admin-token") or "").strip()
+    if token != PROMOTION_ADMIN_TOKEN:
+        return json_response({"ok": False, "error": "unauthorized"}, 403)
+
+    payload = req.get_json(silent=True) or {} if req.method == "POST" else {}
+    theme_key = req.args.get("theme") or payload.get("theme") or "natal"
+    custom_msg = payload.get("message")
+
+    db = firestore.client()
+    try:
+        result = send_seasonal_theme_announcement(db, theme_key, custom_message=custom_msg, mark_notified=False)
+        return json_response(result, 200 if result.get("ok") else 400)
+    except Exception as exc:
+        return json_response({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
+
+@scheduler_fn.on_schedule(schedule="0 9 * * *", timezone="America/Sao_Paulo")
+def daily_seasonal_theme_notifier(event: scheduler_fn.ScheduledEvent) -> None:
+    """Verifica diariamente às 09:00 se entrou um tema comemorativo e dispara o aviso no WhatsApp uma única vez."""
+    db = firestore.client()
+    try:
+        theme_key, _, cfg_data = get_active_seasonal_theme_info(db)
+        if theme_key == "default":
+            return
+        if cfg_data.get("autoNotifyWhatsApp") is False:
+            print(f"[SEASONAL ZAP] Tema '{theme_key}' ativo, mas disparo automático desabilitado.")
+            return
+        now_local = now_sp()
+        notified_id = f"{now_local.year}-{theme_key}"
+        if cfg_data.get("lastNotifiedKey") == notified_id:
+            return
+        res = send_seasonal_theme_announcement(db, theme_key, mark_notified=True)
+        print(f"[SEASONAL ZAP] Disparo automático de entrada do tema '{theme_key}': {res}")
+    except Exception as exc:
+        print(f"[SEASONAL ZAP] Erro ao verificar/disparar tema sazonal: {type(exc).__name__}: {exc}")
 
 def send_wa_notification_with_logo(text, db=None, separate_image=False, image_caption="🎸 Retórica — Banda Oficial"):
     """Envia a mensagem de texto diretamente para o WhatsApp.

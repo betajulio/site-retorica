@@ -312,6 +312,7 @@ window.__retoricaBootStart = performance.now();
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:image" content="https://betajulio.github.io/site-retorica/imagens/logo_not_zap.jpg">
+<script src="seasonal-theme.js"></script>
 </head>
 <body>
 <div id="authBoot">
@@ -620,13 +621,13 @@ window.__retoricaBootStart = performance.now();
         <a class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center;border-color:#67e8f9;color:#67e8f9;font-size:.7rem;padding:.35rem .7rem" href="index.html?videoFrameDebug=1#galeria">🎛 Ajustar vídeos da galeria</a>
       </div>
 
-      <!-- Subgrupo 1: Logotipos Sazonais (Hero) -->
+      <!-- Subgrupo 1: Logotipos Sazonais (Hero) & Controle de Janela/Disparos -->
       <div class="admin-subgroup">
         <div class="admin-subgroup-title">
-          <span>🌟 Logotipos Sazonais (Prévia no Topo)</span>
-          <span class="badge">Preview</span>
+          <span>🌟 Temas Comemorativos, Janela de Dias & Disparos WhatsApp</span>
+          <span id="seasonalActiveBadge" class="badge">Carregando…</span>
         </div>
-        <div class="admin-btn-grid">
+        <div class="admin-btn-grid" style="margin-bottom:.9rem">
           <a class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center" href="index.html?seasonalPreview=default#hero">🎸 Logo padrão</a>
           <a class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center" href="index.html?seasonalPreview=pascoa#hero">🐰 Páscoa</a>
           <a class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center" href="index.html?seasonalPreview=festajunina#hero">🌽 Festa Junina</a>
@@ -634,6 +635,87 @@ window.__retoricaBootStart = performance.now();
           <a class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center" href="index.html?seasonalPreview=halloween#hero">🎃 Halloween</a>
           <a class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center" href="index.html?seasonalPreview=natal#hero">🎄 Natal</a>
           <a class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center" href="index.html?seasonalPreview=anonovo#hero">🥂 Ano Novo</a>
+        </div>
+
+        <!-- Controle Manual da Janela de Datas Comemorativas & Efeito de Neve -->
+        <div style="background:rgba(0,0,0,.35);border:1px solid rgba(200,130,10,.22);border-radius:3px;padding:.95rem;margin-bottom:.9rem">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem;border-bottom:1px solid rgba(200,130,10,.14);padding-bottom:.5rem">
+            <div>
+              <div style="font-family:'Cinzel',serif;font-size:.82rem;color:var(--gold);font-weight:700">📅 Controle Manual de Janela das Datas Comemorativas</div>
+              <div style="font-size:.72rem;color:var(--smoke);margin-top:.15rem">Defina quantos dias antes e depois de cada data comemorativa o tema fica ativo no site (padrão atualizado: 20 dias antes e 20 depois).</div>
+            </div>
+            <div style="display:flex;gap:.5rem;align-items:center">
+              <span id="seasonalConfigSaveStatus" style="font-size:.72rem;color:var(--smoke);font-style:italic"></span>
+              <button type="button" class="btn" style="padding:.42rem .95rem;font-size:.7rem" onclick="saveSeasonalThemeConfig()">💾 Salvar Sazonal</button>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem;margin-bottom:.75rem">
+            <div class="admin-inline-field" style="min-width:0">
+              <label for="seasonalDaysBeforeInput">Dias ANTES da data (0 a 60)</label>
+              <input id="seasonalDaysBeforeInput" type="number" min="0" max="60" step="1" value="20" style="padding:.48rem .65rem;font-size:.86rem">
+              <div style="display:flex;gap:.25rem;margin-top:.2rem">
+                <button type="button" class="btn-ghost" style="padding:.16rem .4rem;font-size:.6rem" onclick="setSeasonalWindowPreset(10, 10)">10d</button>
+                <button type="button" class="btn-ghost" style="padding:.16rem .4rem;font-size:.6rem" onclick="setSeasonalWindowPreset(20, 20)">20d (Padrão)</button>
+                <button type="button" class="btn-ghost" style="padding:.16rem .4rem;font-size:.6rem" onclick="setSeasonalWindowPreset(30, 20)">30d/20d</button>
+              </div>
+            </div>
+
+            <div class="admin-inline-field" style="min-width:0">
+              <label for="seasonalDaysAfterInput">Dias DEPOIS da data (0 a 60)</label>
+              <input id="seasonalDaysAfterInput" type="number" min="0" max="60" step="1" value="20" style="padding:.48rem .65rem;font-size:.86rem">
+              <span style="font-size:.66rem;color:var(--smoke);margin-top:.15rem">Natal cede ao Ano Novo em 29/12 automaticamente.</span>
+            </div>
+
+            <div class="admin-inline-field" style="min-width:0">
+              <label for="seasonalForcedThemeSelect">Modo do Tema no Site</label>
+              <select id="seasonalForcedThemeSelect" style="padding:.48rem .65rem;font-size:.82rem;background:#120d07;color:var(--cream)">
+                <option value="auto">🔄 Automático pelo Calendário</option>
+                <option value="natal">🎄 Forçar Natal (Neve + Gorros)</option>
+                <option value="anonovo">🥂 Forçar Ano Novo</option>
+                <option value="pascoa">🐰 Forçar Páscoa</option>
+                <option value="festajunina">🌽 Forçar Festa Junina</option>
+                <option value="independencia">🇧🇷 Forçar Independência</option>
+                <option value="halloween">🎃 Forçar Halloween</option>
+                <option value="default">🎸 Forçar Padrão (Sem tema)</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:1.1rem;flex-wrap:wrap;align-items:center">
+            <label style="display:flex;align-items:center;gap:.45rem;font-size:.75rem;color:var(--cream);cursor:pointer">
+              <input type="checkbox" id="seasonalSnowEnabledCheckbox" checked style="accent-color:#38bdf8;width:15px;height:15px;cursor:pointer">
+              <span>❄️ Efeito de neve caindo no site durante o Natal</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:.45rem;font-size:.75rem;color:var(--cream);cursor:pointer">
+              <input type="checkbox" id="seasonalAutoZapEnabledCheckbox" checked style="accent-color:#22c55e;width:15px;height:15px;cursor:pointer">
+              <span>📲 Disparar aviso automático no WhatsApp quando entrar cada tema</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Mensagens Editáveis de Disparo no WhatsApp por Tema -->
+        <div style="background:rgba(0,0,0,.35);border:1px solid rgba(200,130,10,.22);border-radius:3px;padding:.95rem">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;margin-bottom:.6rem">
+            <div style="font-family:'Cinzel',serif;font-size:.82rem;color:var(--gold);font-weight:700">📲 Mensagens de Disparo no WhatsApp por Tema (Editáveis)</div>
+            <select id="seasonalZapThemeSelect" onchange="onSeasonalZapThemeSelectChange(this.value)" style="background:#120d07;border:1px solid rgba(200,130,10,.38);color:var(--gold);padding:.35rem .65rem;font-size:.78rem;border-radius:2px">
+              <option value="natal">🎄 Tema: Natal</option>
+              <option value="anonovo">🥂 Tema: Ano Novo</option>
+              <option value="pascoa">🐰 Tema: Páscoa</option>
+              <option value="festajunina">🌽 Tema: Festa Junina</option>
+              <option value="independencia">🇧🇷 Tema: Independência</option>
+              <option value="halloween">🎃 Tema: Halloween</option>
+            </select>
+          </div>
+          <textarea id="seasonalZapMsgInput" rows="5" oninput="onSeasonalZapMsgEdit(this.value)" style="width:100%;background:rgba(0,0,0,.45);border:1px solid rgba(200,130,10,.32);color:var(--cream);padding:.65rem .8rem;font-family:inherit;font-size:.78rem;line-height:1.48;border-radius:2px;resize:vertical"></textarea>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-top:.55rem">
+            <span id="seasonalZapMsgHint" style="font-size:.7rem;color:var(--smoke);font-style:italic">Enviada automaticamente no grupo do WhatsApp no dia em que o tema entrar no ar.</span>
+            <div style="display:flex;gap:.45rem;flex-wrap:wrap">
+              <button type="button" class="btn-ghost" style="padding:.32rem .65rem;font-size:.66rem" onclick="resetCurrentSeasonalZapMessage()">🔄 Restaurar Modelo</button>
+              <button type="button" class="btn-ghost" style="padding:.32rem .72rem;font-size:.66rem;border-color:var(--amber);color:var(--gold)" onclick="saveSeasonalThemeConfig()">💾 Salvar Mensagens</button>
+              <button type="button" class="btn-ghost" style="padding:.32rem .75rem;font-size:.66rem;border-color:rgba(134,239,172,.45);color:#86efac" onclick="triggerSelectedSeasonalThemeZap()">📲 Disparar Aviso deste Tema Agora</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -3390,6 +3472,7 @@ onAuthStateChanged(auth, async user => {
   loadPausedAdminsConfig();
   loadSchedulesConfig();
   loadHeroCarouselTimingConfig();
+  loadSeasonalThemeConfig();
   loadSuggestionPendingVotesCounter();
   initAlbumDateDefault();
   loadRehearsalAlbumsList();
@@ -5890,6 +5973,298 @@ window.saveHeroCarouselTimingConfig = async () => {
       status.style.color = '#fca5a5';
     }
     showToast('⚠ Erro ao salvar tempo no Firestore.');
+  }
+};
+
+// ─── CONTROLE DE TEMAS SAZONAIS, JANELA DE DIAS & MENSAGENS WHATSAPP ─────────
+
+const TRIGGER_SEASONAL_ZAP_URL = 'https://us-central1-retorica-b05b3.cloudfunctions.net/admin_trigger_seasonal_theme_zap?token=retorica-force-top3-20260418';
+
+const DEFAULT_SEASONAL_ZAP_MESSAGES = {
+  natal: [
+    '🎄🎅 *CLIMA DE NATAL NO AR NA RETÓRICA!* 🎸❄️',
+    '',
+    'Ho ho ho, banda! O site oficial da Retórica entrou em *modo especial de Natal*, com neve caindo, logo natalino e a galera toda no clima de fim de ano!',
+    '',
+    '🎁 Aproveitem para conferir o visual natalino, votar nas sugestões e manter o rock aceso neste Natal! 🤘',
+    '',
+    '🌐 *Acesse o site:* https://betajulio.github.io/site-retorica/'
+  ].join('\n'),
+  anonovo: [
+    '🥂🎆 *ESPECIAL DE ANO NOVO NA RETÓRICA!* 🎸✨',
+    '',
+    'Que venha um ano novo cheio de rock clássico, ótimos ensaios e muita música boa! O site oficial já entrou no tema de *Ano Novo*.',
+    '',
+    '🤘 Bora começar o ano no volume máximo!',
+    '',
+    '🌐 *Acesse o site:* https://betajulio.github.io/site-retorica/'
+  ].join('\n'),
+  pascoa: [
+    '🐰🍫 *TEMA DE PÁSCOA NO AR NA RETÓRICA!* 🎸',
+    '',
+    'Pessoal, o site da banda já está no clima especial de *Páscoa*! Desejamos uma ótima Páscoa a todos os integrantes e famílias.',
+    '',
+    '🤘 Muito rock e chocolate!',
+    '',
+    '🌐 *Acesse o site:* https://betajulio.github.io/site-retorica/'
+  ].join('\n'),
+  festajunina: [
+    '🌽🔥 *ARRAIÁ DO ROCK — FESTA JUNINA NA RETÓRICA!* 🎸',
+    '',
+    'Olha a cobra... é mentira! Mas o tema de *Festa Junina* no site da Retórica é verdade! Confira o visual temático no ar.',
+    '',
+    '🤘 Bom arraiá e muito classic rock!',
+    '',
+    '🌐 *Acesse o site:* https://betajulio.github.io/site-retorica/'
+  ].join('\n'),
+  independencia: [
+    '🇧🇷🎸 *SEMANA DA INDEPENDÊNCIA NA RETÓRICA!* 🤘',
+    '',
+    'O site oficial da banda entrou no tema especial de *7 de Setembro (Independência do Brasil)*! Confiram o visual comemorativo no ar.',
+    '',
+    '🌐 *Acesse o site:* https://betajulio.github.io/site-retorica/'
+  ].join('\n'),
+  halloween: [
+    '🎃👻 *HALLOWEEN DO ROCK NA RETÓRICA!* 🎸🦇',
+    '',
+    'Doces ou travessuras? Por aqui é *muito Rock & Metal*! O tema especial de *Halloween* já está ativo no site oficial da banda.',
+    '',
+    '🤘 Confiram o visual sombrio no ar!',
+    '',
+    '🌐 *Acesse o site:* https://betajulio.github.io/site-retorica/'
+  ].join('\n')
+};
+
+const SEASONAL_THEME_LABELS = {
+  natal: '🎄 Natal',
+  anonovo: '🥂 Ano Novo',
+  pascoa: '🐰 Páscoa',
+  festajunina: '🌽 Festa Junina',
+  independencia: '🇧🇷 Independência',
+  halloween: '🎃 Halloween'
+};
+
+let seasonalThemeMessagesState = { ...DEFAULT_SEASONAL_ZAP_MESSAGES };
+let selectedSeasonalZapTheme = 'natal';
+
+function refreshSeasonalActiveBadge() {
+  const badge = document.getElementById('seasonalActiveBadge');
+  if (!badge) return;
+  const active = window.RetoricaSeasonal ? window.RetoricaSeasonal.getActiveTheme() : { key: 'none', label: 'Padrão' };
+  const dBefore = parseInt(document.getElementById('seasonalDaysBeforeInput')?.value, 10);
+  const dAfter = parseInt(document.getElementById('seasonalDaysAfterInput')?.value, 10);
+  const bVal = isNaN(dBefore) ? 20 : dBefore;
+  const aVal = isNaN(dAfter) ? 20 : dAfter;
+  badge.textContent = `Ativo agora: ${active.label || 'Padrão'} · -${bVal}d / +${aVal}d`;
+}
+
+window.setSeasonalWindowPreset = (beforeDays, afterDays) => {
+  const bIn = document.getElementById('seasonalDaysBeforeInput');
+  const aIn = document.getElementById('seasonalDaysAfterInput');
+  if (bIn) bIn.value = beforeDays;
+  if (aIn) aIn.value = afterDays;
+  refreshSeasonalActiveBadge();
+};
+
+window.onSeasonalZapThemeSelectChange = (themeKey) => {
+  const textarea = document.getElementById('seasonalZapMsgInput');
+  if (textarea && selectedSeasonalZapTheme) {
+    seasonalThemeMessagesState[selectedSeasonalZapTheme] = textarea.value;
+  }
+  selectedSeasonalZapTheme = themeKey || 'natal';
+  if (textarea) {
+    textarea.value = seasonalThemeMessagesState[selectedSeasonalZapTheme] || DEFAULT_SEASONAL_ZAP_MESSAGES[selectedSeasonalZapTheme] || '';
+  }
+};
+
+window.onSeasonalZapMsgEdit = (val) => {
+  seasonalThemeMessagesState[selectedSeasonalZapTheme] = val;
+};
+
+window.resetCurrentSeasonalZapMessage = () => {
+  const defMsg = DEFAULT_SEASONAL_ZAP_MESSAGES[selectedSeasonalZapTheme] || '';
+  seasonalThemeMessagesState[selectedSeasonalZapTheme] = defMsg;
+  const textarea = document.getElementById('seasonalZapMsgInput');
+  if (textarea) textarea.value = defMsg;
+  showToast(`🔄 Modelo padrão restaurado para ${SEASONAL_THEME_LABELS[selectedSeasonalZapTheme] || selectedSeasonalZapTheme}.`);
+};
+
+window.loadSeasonalThemeConfig = async () => {
+  const bIn = document.getElementById('seasonalDaysBeforeInput');
+  const aIn = document.getElementById('seasonalDaysAfterInput');
+  const themeSel = document.getElementById('seasonalForcedThemeSelect');
+  const snowChk = document.getElementById('seasonalSnowEnabledCheckbox');
+  const autoZapChk = document.getElementById('seasonalAutoZapEnabledCheckbox');
+  const msgArea = document.getElementById('seasonalZapMsgInput');
+
+  try {
+    const snap = await getDoc(doc(db, 'config', 'seasonalTheme'));
+    if (snap.exists()) {
+      const data = snap.data() || {};
+      const daysBefore = (data.daysBefore !== undefined && data.daysBefore !== null) ? Number(data.daysBefore) : 20;
+      const daysAfter = (data.daysAfter !== undefined && data.daysAfter !== null) ? Number(data.daysAfter) : 20;
+      if (bIn && !isNaN(daysBefore)) bIn.value = daysBefore;
+      if (aIn && !isNaN(daysAfter)) aIn.value = daysAfter;
+      if (themeSel) themeSel.value = data.theme || 'auto';
+      if (snowChk) snowChk.checked = data.snowEnabled !== false;
+      if (autoZapChk) autoZapChk.checked = data.autoNotifyWhatsApp !== false;
+      if (data.messages && typeof data.messages === 'object') {
+        seasonalThemeMessagesState = { ...DEFAULT_SEASONAL_ZAP_MESSAGES, ...data.messages };
+      }
+      try {
+        localStorage.setItem('retorica_seasonal_cfg_v1', JSON.stringify({
+          daysBefore: isNaN(daysBefore) ? 20 : daysBefore,
+          daysAfter: isNaN(daysAfter) ? 20 : daysAfter,
+          theme: data.theme || 'auto',
+          snowEnabled: data.snowEnabled !== false
+        }));
+      } catch (e) {}
+    }
+  } catch (err) {
+    console.warn('loadSeasonalThemeConfig error:', err);
+  }
+
+  if (msgArea) {
+    msgArea.value = seasonalThemeMessagesState[selectedSeasonalZapTheme] || DEFAULT_SEASONAL_ZAP_MESSAGES[selectedSeasonalZapTheme] || '';
+  }
+  if (window.RetoricaSeasonal) {
+    window.RetoricaSeasonal.apply();
+  }
+  refreshSeasonalActiveBadge();
+};
+
+window.saveSeasonalThemeConfig = async () => {
+  const bIn = document.getElementById('seasonalDaysBeforeInput');
+  const aIn = document.getElementById('seasonalDaysAfterInput');
+  const themeSel = document.getElementById('seasonalForcedThemeSelect');
+  const snowChk = document.getElementById('seasonalSnowEnabledCheckbox');
+  const autoZapChk = document.getElementById('seasonalAutoZapEnabledCheckbox');
+  const msgArea = document.getElementById('seasonalZapMsgInput');
+  const statusEl = document.getElementById('seasonalConfigSaveStatus');
+
+  if (msgArea && selectedSeasonalZapTheme) {
+    seasonalThemeMessagesState[selectedSeasonalZapTheme] = msgArea.value.trim() || DEFAULT_SEASONAL_ZAP_MESSAGES[selectedSeasonalZapTheme];
+  }
+
+  let daysBefore = parseInt(bIn?.value, 10);
+  let daysAfter = parseInt(aIn?.value, 10);
+  if (isNaN(daysBefore) || daysBefore < 0) daysBefore = 20;
+  if (daysBefore > 60) daysBefore = 60;
+  if (isNaN(daysAfter) || daysAfter < 0) daysAfter = 20;
+  if (daysAfter > 60) daysAfter = 60;
+  if (bIn) bIn.value = daysBefore;
+  if (aIn) aIn.value = daysAfter;
+
+  const theme = themeSel ? (themeSel.value || 'auto') : 'auto';
+  const snowEnabled = snowChk ? snowChk.checked : true;
+  const autoNotifyWhatsApp = autoZapChk ? autoZapChk.checked : true;
+
+  if (statusEl) {
+    statusEl.textContent = 'Salvando…';
+    statusEl.style.color = 'var(--gold)';
+  }
+
+  try {
+    await setDoc(doc(db, 'config', 'seasonalTheme'), {
+      daysBefore,
+      daysAfter,
+      theme,
+      snowEnabled,
+      autoNotifyWhatsApp,
+      messages: seasonalThemeMessagesState,
+      updatedAt: serverTimestamp(),
+      updatedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin'
+    }, { merge: true });
+
+    try {
+      localStorage.setItem('retorica_seasonal_cfg_v1', JSON.stringify({
+        daysBefore,
+        daysAfter,
+        theme,
+        snowEnabled
+      }));
+    } catch (e) {}
+
+    if (window.RetoricaSeasonal) {
+      await window.RetoricaSeasonal.refresh();
+      window.RetoricaSeasonal.apply();
+    }
+    refreshSeasonalActiveBadge();
+
+    await addDoc(collection(db, 'logs'), {
+      action: 'Configuração de Temas Sazonais Atualizada',
+      detail: `Janela: -${daysBefore}d / +${daysAfter}d | Tema: ${theme} | Neve: ${snowEnabled ? 'Ligada' : 'Desligada'} | Auto Zap: ${autoNotifyWhatsApp ? 'Ligado' : 'Desligado'}`,
+      category: 'visual',
+      who: auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin',
+      whoEmail: auth.currentUser?.email || '',
+      ts: serverTimestamp(),
+      tsLocal: new Date().toLocaleString('pt-BR')
+    }).catch(() => {});
+
+    if (statusEl) {
+      statusEl.textContent = '✓ Salvo!';
+      statusEl.style.color = '#86efac';
+      setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 3500);
+    }
+    showToast(`✓ Temas sazonais salvos (-${daysBefore}d / +${daysAfter}d · Neve ${snowEnabled ? 'ativa' : 'desligada'})!`);
+  } catch (err) {
+    console.error('saveSeasonalThemeConfig error:', err);
+    if (statusEl) {
+      statusEl.textContent = 'Erro ao salvar.';
+      statusEl.style.color = '#fca5a5';
+    }
+    showToast('⚠ Erro ao salvar configuração sazonal: ' + (err.message || err));
+  }
+};
+
+window.triggerSelectedSeasonalThemeZap = async () => {
+  const msgArea = document.getElementById('seasonalZapMsgInput');
+  const themeKey = selectedSeasonalZapTheme || 'natal';
+  const label = SEASONAL_THEME_LABELS[themeKey] || themeKey;
+  const msg = (msgArea ? msgArea.value : seasonalThemeMessagesState[themeKey] || '').trim() || DEFAULT_SEASONAL_ZAP_MESSAGES[themeKey];
+  if (!confirm(`Deseja disparar agora a mensagem de entrada do tema ${label} no grupo do WhatsApp?\n\n---\n${msg}`)) return;
+
+  seasonalThemeMessagesState[themeKey] = msg;
+  setDoc(doc(db, 'config', 'seasonalTheme'), { messages: seasonalThemeMessagesState, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
+  showToast(`📲 Disparando aviso do tema ${label} no WhatsApp...`);
+
+  let sentOk = false;
+  try {
+    const resp = await fetch(TRIGGER_SEASONAL_ZAP_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: themeKey, message: msg })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.ok !== false) sentOk = true;
+  } catch (e) {}
+
+  if (!sentOk) {
+    try {
+      const respDirect = await fetch(GREEN_API_DIRECT_SEND_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatId: GREEN_API_GROUP_CHAT_ID, message: msg })
+      });
+      const dataDirect = await respDirect.json().catch(() => ({}));
+      if (respDirect.ok && !dataDirect.error) sentOk = true;
+    } catch (e2) {}
+  }
+
+  if (sentOk) {
+    await addDoc(collection(db, 'logs'), {
+      action: `Aviso de Tema Sazonal Enviado (${label})`,
+      detail: msg.slice(0, 220),
+      whatsAppStatus: 'sent',
+      category: 'visual',
+      who: auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin',
+      whoEmail: auth.currentUser?.email || '',
+      ts: serverTimestamp(),
+      tsLocal: new Date().toLocaleString('pt-BR')
+    }).catch(() => {});
+    showToast(`✓ Aviso de ${label} enviado para o WhatsApp!`);
+  } else {
+    showToast('⚠ Falha ao enviar aviso do tema no WhatsApp.');
   }
 };
 
