@@ -739,8 +739,8 @@ async function updatePromotionCountdowns() {
     } catch (stateErr) {
       console.warn('[COUNTDOWN] Não foi possível ler promotion_state, usando fallback local.', stateErr);
     }
-    if (state.promotionPaused === true) {
-      renderPromotionBanner(0, true);
+    if (state.fullCyclePaused === true || state.promotionPaused === true) {
+      renderPromotionBanner(0, true, state.fullCyclePaused === true);
       return;
     }
     const durationDays = Number(state.promotionDurationDays) || 7;
@@ -771,7 +771,7 @@ function toDateOrNull(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function renderPromotionBanner(timeUntil, paused = false) {
+function renderPromotionBanner(timeUntil, paused = false, fullCycle = false) {
   const navBadge = document.getElementById('promoCountdownNav');
   const navBadgeMobile = document.getElementById('promoCountdownNavMobile');
   const bannerHost = document.getElementById('promotionCountdownBanner');
@@ -798,7 +798,8 @@ function renderPromotionBanner(timeUntil, paused = false) {
     bannerHost.innerHTML = `
       <div class="countdown-badge-big">
         <div style="font-size:2rem;margin-bottom:.3rem">⏸</div>
-        <div style="font-family:'Cinzel',serif;font-size:1rem;font-weight:700;letter-spacing:.08em;margin-bottom:.4rem">Inclusão de novas músicas no repertório pausada</div>
+        <div style="font-family:'Cinzel',serif;font-size:1rem;font-weight:700;letter-spacing:.08em;margin-bottom:.3rem">${fullCycle ? 'Ciclo completo de sugestões pausado' : 'Inclusão de novas músicas no repertório pausada'}</div>
+        ${fullCycle ? `<div style="font-size:.78rem;color:var(--smoke);font-style:italic">Promoção e eliminações automáticas suspensas temporariamente. Enquetes ativas seguem normalmente.</div>` : ''}
       </div>
     `;
     return;
@@ -1162,7 +1163,9 @@ window.voteSuggestion = async (id, type) => {
     ? configuredThreshold
     : Math.max(2, Math.ceil(totalBandMembers / 2));
 
-  if (dislikes >= dislikeThreshold && isAuditAdmin) {
+  const isFullCyclePaused = currentPromotionStateData?.fullCyclePaused === true;
+
+  if (!isFullCyclePaused && dislikes >= dislikeThreshold && isAuditAdmin) {
     await deleteDoc(doc(db, 'suggestions', id));
     await addDoc(collection(db,'logs'), {
       action: 'Sugestão Removida',

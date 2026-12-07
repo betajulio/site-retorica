@@ -3781,11 +3781,13 @@ window.voteSuggestion = async (id, type) => {
 
   const totalBandMembers = Math.max(2, activeCount);
   let configuredThreshold = null;
+  let isFullCyclePaused = false;
   try {
     const snap = await getDoc(promotionStateRef);
     if (snap.exists()) {
       const st = snap.data();
       if (st && st.dislikeThreshold) configuredThreshold = Number(st.dislikeThreshold);
+      if (st && st.fullCyclePaused === true) isFullCyclePaused = true;
     }
   } catch (e) {}
 
@@ -3793,8 +3795,8 @@ window.voteSuggestion = async (id, type) => {
     ? configuredThreshold
     : Math.max(2, Math.ceil(totalBandMembers / 2));
 
-  // EXCLUSÃO AUTOMÁTICA DINÂMICA
-  if (dislikes >= dislikeThreshold && isAuditAdmin) {
+  // EXCLUSÃO AUTOMÁTICA DINÂMICA (suspensa se todo o ciclo estiver pausado)
+  if (!isFullCyclePaused && dislikes >= dislikeThreshold && isAuditAdmin) {
     await deleteDoc(doc(db, 'suggestions', id));
     await addDoc(collection(db,'logs'), {
       action: 'Sugestão Removida',
@@ -6864,7 +6866,7 @@ async function claimPromotionExecution() {
     const state = stateSnap.data();
     const now = new Date();
     const nextPromo = toDateOrNull(state.nextPromotionDate);
-    if (state.promotionPaused === true) return { action: 'noop' };
+    if (state.fullCyclePaused === true || state.promotionPaused === true) return { action: 'noop' };
     if (!nextPromo || now < nextPromo) return { action: 'noop' };
 
     if (state.activeTiebreakerPoll || state.activeRepertoryPoll) {
@@ -6995,7 +6997,7 @@ function formatTimeRemaining(ms) {
   return `${minutes}m`;
 }
 
-function renderPromotionBanner(timeUntil, paused = false) {
+function renderPromotionBanner(timeUntil, paused = false, fullCycle = false) {
   const navBadge = document.getElementById('promoCountdownNav');
   const navBadgeMobile = document.getElementById('promoCountdownNavMobile');
   const bannerHost = document.getElementById('promotionCountdownBanner');
@@ -7022,7 +7024,8 @@ function renderPromotionBanner(timeUntil, paused = false) {
     bannerHost.innerHTML = `
       <div class="countdown-badge-big">
         <div style="font-size:2rem;margin-bottom:.3rem">⏸</div>
-        <div style="font-family:'Cinzel',serif;font-size:1rem;font-weight:700;letter-spacing:.08em;margin-bottom:.4rem">Inclusão de novas músicas no repertório pausada</div>
+        <div style="font-family:'Cinzel',serif;font-size:1rem;font-weight:700;letter-spacing:.08em;margin-bottom:.3rem">${fullCycle ? 'Ciclo completo de sugestões pausado' : 'Inclusão de novas músicas no repertório pausada'}</div>
+        ${fullCycle ? `<div style="font-size:.78rem;color:var(--smoke);font-style:italic">Enquetes ativas continuam abertas e funcionando normalmente.</div>` : ''}
       </div>
     `;
     return;
@@ -7064,8 +7067,8 @@ async function updatePromotionCountdowns(forceFetch = false) {
   try {
     const now = Date.now();
     const state = await getPromotionStateCached(forceFetch);
-    if (state.promotionPaused === true) {
-      renderPromotionBanner(0, true);
+    if (state.fullCyclePaused === true || state.promotionPaused === true) {
+      renderPromotionBanner(0, true, state.fullCyclePaused === true);
       return;
     }
     const stateNextPromo = toDateOrNull(state.nextPromotionDate);
@@ -7240,7 +7243,18 @@ async function completeTiebreakerPoll(pollId, pollData) {
   // Marcar enquete como encerrada
   await updateDoc(doc(db, 'polls', pollId), { closed: true });
   await refreshPollsIfNeeded();
-  
+
+  const latestStateSnap = await getDoc(promotionStateRef).catch(() => null);
+  const latestState = (latestStateSnap && latestStateSnap.exists()) ? (latestStateSnap.data() || {}) : {};
+  if (latestState.fullCyclePaused === true) {
+    await releaseCompletionLock(completionLock, {
+      activeTiebreakerPoll: null,
+      pendingRepertorySuggestionId: winnerId
+    });
+    showToast(`🏆 Desempate encerrado! "${winner.data.song}" aguarda retomada do ciclo para votação de repertório.`);
+    return;
+  }
+
   // Criar enquete de repertório com a vencedora
   await createRepertoryPoll(winner);
   
@@ -7289,7 +7303,15 @@ async function completeRepertoryPoll(pollId, pollData) {
     }
   }
   
-  // Agendar próxima promoção
+  // Agendar próxima promoção (preserva pausa caso todo o ciclo esteja pausado)
+  const latestStateSnap = await getDoc(promotionStateRef).catch(() => null);
+  const latestState = (latestStateSnap && latestStateSnap.exists()) ? (latestStateSnap.data() || {}) : {};
+  if (latestState.fullCyclePaused === true) {
+    await releaseCompletionLock(completionLock, {
+      activeRepertoryPoll: null
+    });
+    return;
+  }
   const nextFriday = getNextFriday();
   await releaseCompletionLock(completionLock, {
     activeRepertoryPoll: null,

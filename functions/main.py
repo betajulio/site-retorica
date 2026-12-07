@@ -224,6 +224,11 @@ def ensure_promotion_state(db):
         "promotionPaused": False,
         "promotionPausedAt": None,
         "promotionResumedAt": None,
+        "fullCyclePaused": False,
+        "fullCyclePausedAt": None,
+        "fullCycleResumedAt": None,
+        "fullCycleRemainingMs": None,
+        "fullCyclePrePauseSnapshot": None,
         "pollReminderPaused": False,
         "pollReminderPausedAt": None,
         "pollReminderResumedAt": None,
@@ -251,6 +256,8 @@ def normalize_promotion_state(db):
 
     if "promotionPaused" not in state:
         updates["promotionPaused"] = False
+    if "fullCyclePaused" not in state:
+        updates["fullCyclePaused"] = False
     if "promotionDurationDays" not in state:
         updates["promotionDurationDays"] = 7
     if "dislikeThreshold" not in state:
@@ -311,6 +318,17 @@ def inspect_promotion_state(db):
         }
     }
 
+def is_full_cycle_paused(db, state=None):
+    if isinstance(state, dict):
+        return state.get("fullCyclePaused", False) is True
+    try:
+        snap = promotion_state_ref(db).get()
+        if snap.exists:
+            return (snap.to_dict() or {}).get("fullCyclePaused", False) is True
+    except Exception as e:
+        print(f"Erro ao verificar fullCyclePaused: {e}")
+    return False
+
 def set_promotion_pause(db, paused):
     state_ref = promotion_state_ref(db)
     updates = {
@@ -321,7 +339,145 @@ def set_promotion_pause(db, paused):
     else:
         updates["promotionResumedAt"] = firestore.SERVER_TIMESTAMP
     state_ref.set(updates, merge=True)
-    return inspect_promotion_state(db)
+    res_payload = inspect_promotion_state(db)
+    if wa_result is not None:
+        res_payload["waResult"] = wa_result
+    return res_payload
+
+DEFAULT_FULL_CYCLE_PAUSE_WA_MSG = (
+    "⏸️ *AVISO: CICLO DE SUGESTÕES TEMPORARIAMENTE PAUSADO* 🎸\n\n"
+    "Galera, todo o ciclo automático de sugestões (promoção de novas músicas, eliminação da lanterna e descartes automáticos) "
+    "foi *temporariamente pausado* na administração.\n\n"
+    "🗳️ *Importante:* As *enquetes ativas* NÃO são afetadas e continuam abertas normalmente para votação!\n\n"
+    "Assim que o ciclo for retomado, avisaremos por aqui. 🤘\n\n"
+    f"👉 *Ver enquetes ativas:* {POLLS_URL}"
+)
+
+def set_full_cycle_pause(db, paused, updated_by="Admin", custom_wa_message=None, send_wa=True):
+    """Pausa ou retoma TODO o ciclo (promoção com cronômetro congelado, eliminação da lanterna,
+    descarte automático por dislikes e disparos do ciclo), sem influenciar nas enquetes ativas."""
+    state = normalize_promotion_state(db)
+    state_ref = promotion_state_ref(db)
+    sched_ref = db.collection("config").document("schedules")
+    sched_snap = sched_ref.get()
+    sched_data = (sched_snap.to_dict() or {}) if sched_snap.exists else {}
+
+    now_local = now_sp()
+    should_pause = bool(paused)
+    clean_custom_msg = str(custom_wa_message).strip() if custom_wa_message is not None else ""
+    wa_result = None
+
+    if should_pause:
+        was_already_full_paused = state.get("fullCyclePaused") is True
+        existing_snapshot = state.get("fullCyclePrePauseSnapshot") if isinstance(state.get("fullCyclePrePauseSnapshot"), dict) else None
+
+        next_promo_dt = to_datetime(state.get("nextPromotionDate"))
+        if was_already_full_paused and state.get("fullCycleRemainingMs") is not None:
+            remaining_ms = max(0, safe_int(state.get("fullCycleRemainingMs"), 0))
+        elif next_promo_dt:
+            diff_sec = (next_promo_dt.astimezone(SP_TZ) - now_local).total_seconds()
+            remaining_ms = max(0, int(diff_sec * 1000))
+        else:
+            dur_days = get_promotion_duration_days(db)
+            remaining_ms = dur_days * 86400 * 1000
+
+        if not was_already_full_paused or not existing_snapshot:
+            weekly_cfg = sched_data.get("weekly_elimination") if isinstance(sched_data.get("weekly_elimination"), dict) else {}
+            top_cfg = sched_data.get("top_suggestions") if isinstance(sched_data.get("top_suggestions"), dict) else {}
+            prev_weekly_enabled = state.get("weeklyEliminationEnabled")
+            if prev_weekly_enabled is None:
+                prev_weekly_enabled = weekly_cfg.get("enabled", True) is not False
+            prev_top_enabled = top_cfg.get("enabled", True) is not False
+            pre_snapshot = {
+                "promotionPaused": state.get("promotionPaused", False) is True,
+                "weeklyEliminationEnabled": bool(prev_weekly_enabled),
+                "topSuggestionsEnabled": bool(prev_top_enabled),
+            }
+        else:
+            pre_snapshot = existing_snapshot
+
+        updates = {
+            "fullCyclePaused": True,
+            "fullCyclePausedAt": firestore.SERVER_TIMESTAMP,
+            "fullCyclePausedBy": updated_by,
+            "fullCycleRemainingMs": remaining_ms,
+            "fullCyclePrePauseSnapshot": pre_snapshot,
+            "promotionPaused": True,
+            "promotionPausedAt": firestore.SERVER_TIMESTAMP,
+            "weeklyEliminationEnabled": False,
+            "updatedAt": firestore.SERVER_TIMESTAMP,
+            "updatedBy": updated_by,
+        }
+        if clean_custom_msg:
+            updates["fullCyclePauseWaMessage"] = clean_custom_msg
+        state_ref.set(updates, merge=True)
+
+        if send_wa:
+            msg_to_send = clean_custom_msg or str(state.get("fullCyclePauseWaMessage") or "").strip() or DEFAULT_FULL_CYCLE_PAUSE_WA_MSG
+            wa_result = send_wa_message(msg_to_send)
+
+        sched_updates = {
+            "weekly_elimination": {
+                **(sched_data.get("weekly_elimination") or DEFAULT_SCHEDULES_BACKEND["weekly_elimination"]),
+                "enabled": False,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+                "updatedBy": updated_by,
+            },
+            "top_suggestions": {
+                **(sched_data.get("top_suggestions") or DEFAULT_SCHEDULES_BACKEND["top_suggestions"]),
+                "enabled": False,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+                "updatedBy": updated_by,
+            },
+        }
+        sched_ref.set(sched_updates, merge=True)
+    else:
+        pre_snapshot = state.get("fullCyclePrePauseSnapshot") if isinstance(state.get("fullCyclePrePauseSnapshot"), dict) else {}
+        restore_promo_paused = pre_snapshot.get("promotionPaused", False) is True
+        restore_weekly_enabled = pre_snapshot.get("weeklyEliminationEnabled", True) is not False
+        restore_top_enabled = pre_snapshot.get("topSuggestionsEnabled", True) is not False
+
+        remaining_ms = state.get("fullCycleRemainingMs")
+        if remaining_ms is not None and safe_int(remaining_ms, 0) > 60000:
+            restored_next_promo = now_local + timedelta(milliseconds=safe_int(remaining_ms, 0))
+        else:
+            restored_next_promo = get_next_promotion_datetime(db, now_local)
+
+        updates = {
+            "fullCyclePaused": False,
+            "fullCycleResumedAt": firestore.SERVER_TIMESTAMP,
+            "fullCyclePausedBy": updated_by,
+            "fullCycleRemainingMs": None,
+            "fullCyclePrePauseSnapshot": None,
+            "promotionPaused": restore_promo_paused,
+            "promotionResumedAt": firestore.SERVER_TIMESTAMP,
+            "weeklyEliminationEnabled": restore_weekly_enabled,
+            "nextPromotionDate": restored_next_promo,
+            "updatedAt": firestore.SERVER_TIMESTAMP,
+            "updatedBy": updated_by,
+        }
+        state_ref.set(updates, merge=True)
+
+        sched_updates = {
+            "weekly_elimination": {
+                **(sched_data.get("weekly_elimination") or DEFAULT_SCHEDULES_BACKEND["weekly_elimination"]),
+                "enabled": restore_weekly_enabled,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+                "updatedBy": updated_by,
+            },
+            "top_suggestions": {
+                **(sched_data.get("top_suggestions") or DEFAULT_SCHEDULES_BACKEND["top_suggestions"]),
+                "enabled": restore_top_enabled,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+                "updatedBy": updated_by,
+            },
+        }
+        sched_ref.set(sched_updates, merge=True)
+
+    res_payload = inspect_promotion_state(db)
+    if wa_result is not None:
+        res_payload["waResult"] = wa_result
+    return res_payload
 
 def get_poll_reminder_paused(db):
     """Retorna True se os lembretes de enquete via WhatsApp estiverem pausados."""
@@ -546,6 +702,8 @@ def get_next_weekly_elimination_datetime(db, reference=None):
         p_snap = db.collection("promotion_state").document("current").get()
         if p_snap.exists:
             p_data = p_snap.to_dict() or {}
+            if p_data.get("fullCyclePaused") is True:
+                return None
             if "weeklyEliminationEnabled" in p_data:
                 is_enabled = bool(p_data["weeklyEliminationEnabled"])
             if "weeklyEliminationWeeks" in p_data:
@@ -704,15 +862,23 @@ def format_elimination_time_remaining(target_dt):
 
 def eliminate_bottom_suggestion(db, is_manual=False, executor="Sistema"):
     try:
-        # Se for automático, valida se a rotina está ligada
-        if not is_manual:
-            try:
-                p_snap = db.collection("promotion_state").document("current").get()
-                p_data = p_snap.to_dict() if p_snap.exists else {}
-                sched_snap = db.collection("config").document("schedules").get()
-                sched_data = sched_snap.to_dict() if sched_snap.exists else {}
-                cfg = sched_data.get("weekly_elimination", {})
+        weeks_interval = 1
+        try:
+            p_snap = db.collection("promotion_state").document("current").get()
+            p_data = p_snap.to_dict() if p_snap.exists else {}
+            sched_snap = db.collection("config").document("schedules").get()
+            sched_data = sched_snap.to_dict() if sched_snap.exists else {}
+            cfg = sched_data.get("weekly_elimination", {})
 
+            if "weeklyEliminationWeeks" in p_data:
+                weeks_interval = safe_int(p_data["weeklyEliminationWeeks"]) or 1
+            elif isinstance(cfg, dict) and "weeksInterval" in cfg:
+                weeks_interval = safe_int(cfg["weeksInterval"]) or 1
+
+            # Se for automático, valida se o ciclo todo ou a rotina está pausada
+            if not is_manual:
+                if p_data.get("fullCyclePaused") is True:
+                    return {"ok": False, "message": "Todo o ciclo está pausado nas configurações de Auditoria."}
                 is_enabled = True
                 if "weeklyEliminationEnabled" in p_data:
                     is_enabled = bool(p_data["weeklyEliminationEnabled"])
@@ -721,8 +887,8 @@ def eliminate_bottom_suggestion(db, is_manual=False, executor="Sistema"):
 
                 if not is_enabled:
                     return {"ok": False, "message": "Eliminação da lanterna está pausada nas configurações."}
-            except Exception as e:
-                print(f"Erro ao verificar ativação da eliminação: {e}")
+        except Exception as e:
+            print(f"Erro ao verificar ativação da eliminação: {e}")
 
         sorted_suggs = get_sorted_suggestions(db)
         if not sorted_suggs:
@@ -744,8 +910,25 @@ def eliminate_bottom_suggestion(db, is_manual=False, executor="Sistema"):
         # 1. Remove do Firestore
         target_doc.reference.delete()
 
+        if weeks_interval == 2:
+            cycle_title = "QUINZENAL"
+            cycle_name = "Quinzenal"
+            cycle_period = "da quinzena"
+        elif weeks_interval == 4:
+            cycle_title = "MENSAL"
+            cycle_name = "Mensal"
+            cycle_period = "do mês"
+        elif weeks_interval > 1:
+            cycle_title = f"DE CICLO ({weeks_interval} SEMANAS)"
+            cycle_name = f"Ciclo {weeks_interval} sem"
+            cycle_period = f"do ciclo de {weeks_interval} semanas"
+        else:
+            cycle_title = "SEMANAL"
+            cycle_name = "Semanal"
+            cycle_period = "da semana"
+
         # 2. Grava no log de auditoria
-        log_reason = f"Eliminação Semanal ({score} pts · {likes}👍/{dislikes}👎) — Lanterna de sugestões" if not is_manual else f"Eliminação Manual via Admin ({score} pts)"
+        log_reason = f"Eliminação {cycle_name} ({score} pts · {likes}👍/{dislikes}👎) — Lanterna de sugestões" if not is_manual else f"Eliminação Manual via Admin ({score} pts)"
         db.collection("logs").add({
             "action": "Sugestão Removida",
             "detail": f"{song} — {artist} · {likes}👍 {dislikes}👎 · Motivo: {log_reason}",
@@ -782,11 +965,11 @@ def eliminate_bottom_suggestion(db, is_manual=False, executor="Sistema"):
 
         # 4. Dispara aviso no WhatsApp
         msg = (
-            f"🗑️ *ELIMINAÇÃO SEMANAL DE SUGESTÕES*\n\n"
+            f"🗑️ *ELIMINAÇÃO {cycle_title} DE SUGESTÕES*\n\n"
             f"🎵 *Música eliminada:* {song} — {artist}\n"
             f"👤 *Sugerida por:* {by_user}\n"
             f"📊 *Pontuação final:* {score} pts (👍 {likes} | 👎 {dislikes})\n"
-            f"📝 *Motivo:* Lanterna da semana (menor pontuação acumulada)\n\n"
+            f"📝 *Motivo:* Lanterna {cycle_period} (menor pontuação acumulada)\n\n"
             f"✨ O ciclo continua! Continuem sugerindo e votando para definir as próximas músicas.\n"
             f"{SUGGESTIONS_FOOTER}"
         )
@@ -816,9 +999,11 @@ def build_top_suggestions_message(db):
 
         state_snap = promotion_state_ref(db).get()
         state = state_snap.to_dict() if state_snap.exists else {}
-        is_paused = state.get("promotionPaused", False) is True
+        is_paused = (state.get("fullCyclePaused", False) is True) or (state.get("promotionPaused", False) is True)
 
-        if is_paused:
+        if state.get("fullCyclePaused", False) is True:
+            promo_time_str = "Todo o ciclo pausado pelo admin"
+        elif is_paused:
             promo_time_str = "Ciclo pausado pelo admin"
         else:
             next_promo_raw = state.get("nextPromotionDate")
@@ -1079,7 +1264,8 @@ def build_pending_votes_report_message(db):
         if not active_members:
             return None
 
-        suggestions = get_sorted_suggestions(db)
+        full_cycle_paused = is_full_cycle_paused(db)
+        suggestions = [] if full_cycle_paused else get_sorted_suggestions(db)
         active_polls = get_active_polls(db)
         if not suggestions and not active_polls:
             return None
@@ -1151,6 +1337,30 @@ def build_pending_votes_report_message(db):
             key=lambda x: (x["pending"], x["pendingPolls"], -x["voted"]),
             reverse=True
         )
+
+        if full_cycle_paused:
+            lines = [
+                "🗳️ *RANKING DE VOTOS PENDENTES — ENQUETES ATIVAS* 🎸",
+                f"📊 *Enquetes ativas:* {total_polls} {'enquete' if total_polls == 1 else 'enquetes'}",
+                "⏸️ _Ciclo de sugestões pausado — enquetes ativas seguem normalmente_",
+                ""
+            ]
+            all_polls_done = all(m["pendingPolls"] == 0 for m in member_stats)
+            if all_polls_done:
+                lines.append(f"🎉 *Parabéns, banda! Todos os {len(member_stats)} integrantes votaram em 100% das enquetes ativas!*")
+            else:
+                for idx, m in enumerate(member_stats):
+                    pos = f"{idx + 1}º"
+                    name = m["name"]
+                    pending_polls = m["pendingPolls"]
+                    voted_polls = m["votedPolls"]
+                    if pending_polls == 0:
+                        lines.append(f"{pos} 🎉 *{name}* · 100% nas enquetes ({voted_polls}/{total_polls})")
+                    else:
+                        lines.append(f"{pos} ⚠️ *{name}* · 🗳️ *{pending_polls} {'enquete pendente' if pending_polls == 1 else 'enquetes pendentes'}* (votou em {voted_polls}/{total_polls})")
+            lines.append("")
+            lines.append(f"🗳️ *Vote nas enquetes:* {POLLS_URL}")
+            return "\n".join(lines).strip()
 
         lines = [
             "🎸 *RANKING DE VOTOS PENDENTES* 🗳️",
@@ -1530,10 +1740,10 @@ def process_due_repertory_polls(db):
     state = normalize_promotion_state(db)
     active_repertory = state.get("activeRepertoryPoll")
     if active_repertory and any(item["pollId"] == active_repertory for item in completed):
-        promotion_state_ref(db).set({
-            "activeRepertoryPoll": None,
-            "nextPromotionDate": get_next_promotion_datetime(db)
-        }, merge=True)
+        rep_clear_updates = {"activeRepertoryPoll": None}
+        if not state.get("fullCyclePaused"):
+            rep_clear_updates["nextPromotionDate"] = get_next_promotion_datetime(db)
+        promotion_state_ref(db).set(rep_clear_updates, merge=True)
     return completed
 
 def activate_or_queue_repertory_poll(db, suggestion_doc):
@@ -1570,6 +1780,8 @@ def activate_or_queue_repertory_poll(db, suggestion_doc):
 
 def process_pending_repertory_poll(db):
     state = normalize_promotion_state(db)
+    if state.get("fullCyclePaused") is True:
+        return None
 
     pending_suggestion_id = state.get("pendingRepertorySuggestionId")
     if not pending_suggestion_id:
@@ -1592,6 +1804,8 @@ def process_pending_repertory_poll(db):
 
 def cleanup_disliked_suggestions(db):
     try:
+        if is_full_cycle_paused(db):
+            return 0
         threshold = get_dislike_threshold(db)
         active_members = get_active_band_members(db)
         active_uids = set(m["uid"] for m in active_members if m.get("uid"))
@@ -1681,7 +1895,7 @@ def process_due_promotion(db):
     now_local = now_sp()
     next_promotion = to_datetime(state.get("nextPromotionDate"))
 
-    if state.get("promotionPaused") is True:
+    if state.get("fullCyclePaused") is True or state.get("promotionPaused") is True:
         return
     if next_promotion and next_promotion.astimezone(SP_TZ) > now_local:
         return
@@ -1846,7 +2060,18 @@ def process_tiebreaker_completion(db):
     poll_ref.set({"closed": True, "winnerLabel": winner_label}, merge=True)
 
     if not suggestion_snap.exists:
-        state_ref.set({"activeTiebreakerPoll": None, "nextPromotionDate": get_next_promotion_datetime(db)}, merge=True)
+        tie_clear = {"activeTiebreakerPoll": None}
+        if not state.get("fullCyclePaused"):
+            tie_clear["nextPromotionDate"] = get_next_promotion_datetime(db)
+        state_ref.set(tie_clear, merge=True)
+        return
+
+    if state.get("fullCyclePaused") is True:
+        state_ref.set({
+            "activeTiebreakerPoll": None,
+            "pendingRepertorySuggestionId": suggestion_snap.id
+        }, merge=True)
+        print(f"Desempate ativo encerrado durante pausa do ciclo; vencedora guardada na fila: {suggestion_snap.id}")
         return
 
     repertory_result = activate_or_queue_repertory_poll(db, suggestion_snap)
@@ -1884,6 +2109,11 @@ def process_repertory_completion(db):
     if poll.get("resultProcessed") is not True:
         apply_repertory_poll_result(db, poll, poll_id)
         poll_ref.set({"closed": True, "resultProcessed": True}, merge=True)
+
+    if state.get("fullCyclePaused") is True:
+        state_ref.set({"activeRepertoryPoll": None}, merge=True)
+        print(f"Enquete de repertório ativa concluída durante pausa do ciclo: {poll_id}")
+        return
 
     pending_suggestion_id = state.get("pendingRepertorySuggestionId")
     if pending_suggestion_id:
@@ -2277,6 +2507,60 @@ def admin_set_promotion_pause(req: https_fn.Request) -> https_fn.Response:
     try:
         result = set_promotion_pause(db, raw_paused in ("true", "1", "yes"))
         return json_response(result, 200)
+    except Exception as exc:
+        return json_response({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
+
+@https_fn.on_request()
+def admin_set_full_cycle_pause(req: https_fn.Request) -> https_fn.Response:
+    """Pausa ou retoma TODO o ciclo (promoção com tempo congelado, eliminação da lanterna,
+    descarte automático por dislikes e disparos do ciclo), sem influenciar nas enquetes ativas."""
+    if req.method == "OPTIONS":
+        return json_response({}, 204)
+    token = (req.args.get("token") or req.headers.get("x-admin-token") or "").strip()
+    if token != PROMOTION_ADMIN_TOKEN:
+        return json_response({"ok": False, "error": "unauthorized"}, 403)
+
+    payload = req.get_json(silent=True) or {} if req.method == "POST" else {}
+    raw_paused = str(req.args.get("paused") if req.args.get("paused") is not None else payload.get("paused", "")).strip().lower()
+    if raw_paused not in ("true", "false", "1", "0", "yes", "no"):
+        return json_response({"ok": False, "error": "Parâmetro paused deve ser true ou false."}, 400)
+    updated_by = str(req.args.get("by") or payload.get("updatedBy") or "Admin").strip()
+    custom_wa_msg = payload.get("whatsAppMessage")
+    send_wa = payload.get("sendWhatsApp", True) is not False
+
+    db = firestore.client()
+    try:
+        result = set_full_cycle_pause(
+            db,
+            raw_paused in ("true", "1", "yes"),
+            updated_by=updated_by,
+            custom_wa_message=custom_wa_msg,
+            send_wa=send_wa,
+        )
+        return json_response(result, 200)
+    except Exception as exc:
+        return json_response({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
+
+@https_fn.on_request()
+def admin_notify_cycle_pause(req: https_fn.Request) -> https_fn.Response:
+    """Envia mensagem editável de pausa/desativação do ciclo para o grupo do WhatsApp."""
+    if req.method == "OPTIONS":
+        return json_response({}, 204)
+    token = (req.args.get("token") or req.headers.get("x-admin-token") or "").strip()
+    if token != PROMOTION_ADMIN_TOKEN:
+        return json_response({"ok": False, "error": "unauthorized"}, 403)
+
+    payload = req.get_json(silent=True) or {} if req.method == "POST" else {}
+    msg = str(payload.get("message") or "").strip()
+    if not msg:
+        db = firestore.client()
+        snap = promotion_state_ref(db).get()
+        saved = (snap.to_dict() or {}).get("fullCyclePauseWaMessage") if snap.exists else ""
+        msg = str(saved or "").strip() or DEFAULT_FULL_CYCLE_PAUSE_WA_MSG
+
+    try:
+        result = send_wa_message(msg)
+        return json_response({"ok": result.get("ok"), "detail": result.get("detail"), "msg": msg}, 200 if result.get("ok") else 500)
     except Exception as exc:
         return json_response({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
 
@@ -3313,6 +3597,20 @@ def on_log_created(event: firestore_fn.Event[firestore_fn.DocumentSnapshot | Non
             print(f"Erro ao processar disparo de Álbum de Ensaio: {error_detail}")
             update_log_delivery_status(db, log_id, "failed", error_detail)
 
+    # G. Disparo de Aviso de Pausa / Desativação do Ciclo (com mensagem editável)
+    elif action == "Disparar Aviso Pausa Ciclo":
+        if log.get("whatsAppStatus") == "sent":
+            return
+        db = firestore.client()
+        try:
+            msg = str(log.get("whatsAppMessage") or "").strip() or DEFAULT_FULL_CYCLE_PAUSE_WA_MSG
+            result = send_wa_message(msg)
+            update_log_delivery_status(db, log_id, "sent" if result["ok"] else "failed", result["detail"])
+        except Exception as exc:
+            error_detail = f"{type(exc).__name__}: {exc}"[:300]
+            print(f"Erro ao processar disparo de pausa do ciclo: {error_detail}")
+            update_log_delivery_status(db, log_id, "failed", error_detail)
+
 DEFAULT_SCHEDULES_BACKEND = {
     "top_suggestions": {"enabled": True, "time": "15:00", "days": [0, 1, 2, 3, 4, 5, 6]},
     "weekly_elimination": {"enabled": True, "time": "23:59", "days": [0], "weeksInterval": 1},
@@ -3513,6 +3811,9 @@ def daily_top_suggestions(event: scheduler_fn.ScheduledEvent) -> None:
     try:
         if not should_fixed_scheduler_run(db, "top_suggestions", "15:00"):
             return
+        if is_full_cycle_paused(db):
+            print("[TOP SUGESTÕES] Ignorado: todo o ciclo está pausado na Auditoria.")
+            return
         msg = build_top_suggestions_message(db)
         if not msg:
             print("[TOP SUGESTÕES] Nenhuma sugestão encontrada no momento.")
@@ -3609,13 +3910,17 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
                 should_run = True
                 try:
                     if key == "top_suggestions":
-                        msg = build_top_suggestions_message(db)
-                        if msg:
-                            r = send_wa_message(msg)
-                            result_ok = r.get("ok", False)
-                            detail = r.get("detail", "")
+                        if is_full_cycle_paused(db):
+                            result_ok = True
+                            detail = "Todo o ciclo pausado na Auditoria"
                         else:
-                            detail = "Nenhuma sugestão ativa"
+                            msg = build_top_suggestions_message(db)
+                            if msg:
+                                r = send_wa_message(msg)
+                                result_ok = r.get("ok", False)
+                                detail = r.get("detail", "")
+                            else:
+                                detail = "Nenhuma sugestão ativa"
                     elif key == "pending_votes_report":
                         msg = build_pending_votes_report_message(db)
                         if msg:
@@ -3623,7 +3928,8 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
                             result_ok = r.get("ok", False)
                             detail = r.get("detail", "")
                         else:
-                            detail = "Nenhuma sugestão ativa"
+                            result_ok = is_full_cycle_paused(db)
+                            detail = "Ciclo pausado (sem enquetes ativas)" if is_full_cycle_paused(db) else "Nenhuma sugestão ativa"
                     elif key == "weekly_ranking":
                         msg = build_weekly_member_ranking_message(db)
                         if msg:
@@ -3659,6 +3965,10 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
                             result_ok = True
                             detail = "Lembretes pausados"
                     elif key == "weekly_elimination":
+                        if is_full_cycle_paused(db):
+                            should_run = False
+                            result_ok = True
+                            detail = "Todo o ciclo pausado na Auditoria"
                         weeks_interval = safe_int(cfg.get("weeksInterval", 1))
                         try:
                             p_snap = db.collection("promotion_state").document("current").get()

@@ -1146,7 +1146,7 @@ async function updatePromotionCountdowns() {
     } catch (stateErr) {
       console.warn('[COUNTDOWN] Não foi possível ler promotion_state, usando fallback local.', stateErr);
     }
-    if (state.promotionPaused === true) {
+    if (state.fullCyclePaused === true || state.promotionPaused === true) {
       renderPromotionNav(0, true);
       return;
     }

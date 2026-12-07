@@ -412,12 +412,52 @@ window.__retoricaBootStart = performance.now();
           <span class="badge">Rotinas do Ciclo</span>
         </div>
         <div class="admin-btn-grid">
+          <button id="fullCyclePauseBtn" class="btn-ghost" style="border-color:#f59e0b;color:#fef08a;background:rgba(245,158,11,.14);font-weight:700" onclick="toggleFullCyclePause()" title="Pausa de uma só vez todo o ciclo de sugestões, eliminações e disparos do ciclo, sem afetar as enquetes ativas">⏸️ Pausar TODO o Ciclo</button>
           <button id="btnRunSuggestionsCleanup" class="btn-ghost" style="border-color:var(--rust);color:#fca5a5" onclick="runSuggestionsCleanup()" title="Remove sugestões rejeitadas com dislikes acumulados">🧹 Varredura: Limpar 3+ dislikes</button>
           <button class="btn-ghost" style="border-color:#f97316;color:#fdba74" onclick="runDuplicateSuggestionsCleanup()" title="Identifica e consolida músicas sugeridas em duplicidade">♻️ Limpar Músicas Duplicadas</button>
           <button class="btn-ghost" style="border-color:#38bdf8;color:#7dd3fc" onclick="syncSuggestionVotes()" title="Recalcula likes/dislikes somando as subcoleções reais de votos">🔄 Sincronizar Votos das Sugestões</button>
           <button class="btn-ghost" style="border-color:#93c5fd;color:#bfdbfe" onclick="forceTop3Tiebreaker()" title="Força critério de desempate caso haja empate nas 3 primeiras posições">⚔️ Forçar desempate Top 3</button>
-          <button id="promotionPauseBtn" class="btn-ghost" style="border-color:#fbbf24;color:#fde68a" onclick="togglePromotionPause()">⏸ Pausar ciclo de sugestões</button>
+          <button id="promotionPauseBtn" class="btn-ghost" style="border-color:#fbbf24;color:#fde68a" onclick="togglePromotionPause()">⏸ Pausar só promoção</button>
           <button id="pollReminderPauseBtn" class="btn-ghost" style="border-color:#818cf8;color:#c7d2fe" onclick="togglePollReminderPause()">⏸ Pausar lembretes de enquete</button>
+        </div>
+
+        <!-- Banner Mestre: Pausa em Todo o Ciclo (sem afetar enquetes ativas) -->
+        <div id="fullCycleBannerCard" style="margin-top:1rem;padding:.95rem 1.1rem;border-radius:3px;border:1px solid rgba(134,239,172,.32);background:linear-gradient(135deg,rgba(16,32,20,.65),rgba(12,16,12,.9));display:flex;flex-direction:column;gap:.9rem;transition:all .25s ease">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;width:100%">
+            <div style="flex:1 1 320px;min-width:240px">
+              <div style="display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin-bottom:.3rem">
+                <span style="font-family:'Cinzel',serif;font-size:.9rem;font-weight:700;color:var(--cream)" id="fullCycleBannerTitle">🔄 Controle Geral de Todo o Ciclo</span>
+                <span id="fullCycleStatusBadge" class="status-pill on" style="font-size:.64rem;padding:.2rem .55rem;font-weight:700">🟢 Ciclo Ativo</span>
+              </div>
+              <div id="fullCycleBannerDesc" style="font-size:.75rem;color:var(--paper);line-height:1.5">
+                Pausa de uma só vez <strong>todo o ciclo</strong> (promoção automática com cronômetro congelado, eliminação periódica da lanterna, descarte automático por dislikes e disparos do ciclo no WhatsApp), <strong>sem influenciar nas enquetes ativas</strong> (que seguem recebendo votos, lembretes e encerrando normalmente).
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
+              <button type="button" id="fullCycleBannerActionBtn" class="btn-ghost" style="border-color:#f59e0b;color:#fef08a;background:rgba(245,158,11,.15);padding:.58rem 1.05rem;font-size:.72rem;font-weight:700;white-space:nowrap" onclick="toggleFullCyclePause()">
+                ⏸️ Pausar Todo o Ciclo
+              </button>
+            </div>
+          </div>
+
+          <!-- Mensagem Editável para WhatsApp ao Pausar / Desativar o Ciclo -->
+          <div style="border-top:1px dashed rgba(200,130,10,.25);padding-top:.8rem;width:100%">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.45rem">
+              <label for="fullCyclePauseWaMsgInput" style="font-family:'Cinzel',serif;font-size:.76rem;color:var(--gold);letter-spacing:.05em;display:flex;align-items:center;gap:.4rem">
+                <span>📲 Mensagem Editável para o WhatsApp (disparada ao pausar/desativar o ciclo):</span>
+              </label>
+              <span id="fullCycleWaMsgSaveStatus" style="font-size:.7rem;color:var(--smoke);font-style:italic">Disparo automático ativo ao pausar</span>
+            </div>
+            <textarea id="fullCyclePauseWaMsgInput" rows="5" placeholder="Digite a mensagem que será enviada ao grupo do WhatsApp quando o ciclo for pausado..." oninput="onFullCycleWaMsgInput(this.value)" style="width:100%;background:rgba(0,0,0,.42);border:1px solid rgba(200,130,10,.32);color:var(--cream);padding:.65rem .8rem;font-family:inherit;font-size:.78rem;line-height:1.48;border-radius:2px;resize:vertical"></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-top:.5rem">
+              <span style="font-size:.69rem;color:var(--smoke)">💡 Você pode editar o texto acima a qualquer momento e também ajustá-lo na confirmação antes de pausar. Use <code>*texto*</code> para negrito no WhatsApp.</span>
+              <div style="display:flex;gap:.45rem;align-items:center;flex-wrap:wrap">
+                <button type="button" class="btn-ghost" style="padding:.32rem .68rem;font-size:.66rem" onclick="resetFullCyclePauseWaMessage()" title="Restaurar o texto padrão sugerido">🔄 Restaurar Padrão</button>
+                <button type="button" class="btn-ghost" style="padding:.32rem .72rem;font-size:.66rem;border-color:var(--amber);color:var(--gold)" onclick="saveFullCyclePauseWaMessage()" title="Salvar esta mensagem personalizada para os próximos envios">💾 Salvar Mensagem</button>
+                <button type="button" class="btn-ghost" style="padding:.32rem .72rem;font-size:.66rem;border-color:rgba(134,239,172,.45);color:#86efac" onclick="sendFullCyclePauseWaMessageNow()" title="Enviar esta mensagem para o grupo do WhatsApp agora">📲 Enviar Agora no WhatsApp</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Configurações de Regras do Ciclo e Eliminação -->
@@ -1083,6 +1123,43 @@ window.__retoricaBootStart = performance.now();
 </main>
 <div class="toast" id="toast"></div>
 
+<!-- Modal de Confirmação e Mensagem Editável ao Pausar Todo o Ciclo -->
+<div id="fullCyclePauseModal" class="hidden" style="position:fixed;inset:0;z-index:10005;background:rgba(0,0,0,.82);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:1rem" onclick="if(event.target===this)closeFullCyclePauseModal()">
+  <div style="width:100%;max-width:600px;background:linear-gradient(145deg,rgba(32,20,10,.98),rgba(12,9,5,.99));border:1px solid rgba(245,158,11,.55);box-shadow:0 24px 60px rgba(0,0,0,.85);border-radius:3px;padding:1.3rem 1.35rem;display:flex;flex-direction:column;gap:.9rem;max-height:92vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem;border-bottom:1px solid rgba(200,130,10,.22);padding-bottom:.75rem">
+      <div>
+        <div style="font-family:'Cinzel',serif;font-size:1.02rem;font-weight:700;color:#fef08a">⏸️ Pausar Todo o Ciclo & Disparar Aviso</div>
+        <div style="font-size:.75rem;color:var(--smoke);margin-top:.2rem;line-height:1.45">
+          Suspende promoção automática (cronômetro congelado), eliminação da lanterna, descarte por dislikes e disparos do ciclo. <strong style="color:#86efac">Enquetes ativas não são afetadas.</strong>
+        </div>
+      </div>
+      <button type="button" class="btn-ghost" style="padding:.25rem .55rem;font-size:.75rem" onclick="closeFullCyclePauseModal()" aria-label="Fechar">✕</button>
+    </div>
+
+    <div>
+      <label for="modalFullCyclePauseWaMsg" style="display:block;font-family:'Cinzel',serif;font-size:.74rem;color:var(--gold);letter-spacing:.06em;text-transform:uppercase;margin-bottom:.4rem">
+        📲 Mensagem para envio no WhatsApp (edite livremente antes de confirmar):
+      </label>
+      <textarea id="modalFullCyclePauseWaMsg" rows="7" style="width:100%;background:rgba(0,0,0,.5);border:1px solid rgba(200,130,10,.38);color:var(--cream);padding:.7rem .85rem;font-family:inherit;font-size:.81rem;line-height:1.5;border-radius:2px;resize:vertical"></textarea>
+    </div>
+
+    <label style="display:flex;align-items:center;gap:.55rem;cursor:pointer;background:rgba(34,197,94,.08);border:1px solid rgba(134,239,172,.28);padding:.55rem .75rem;border-radius:2px">
+      <input type="checkbox" id="modalFullCycleSendWaCheckbox" checked style="accent-color:#22c55e;width:16px;height:16px;cursor:pointer">
+      <span style="font-size:.77rem;color:var(--cream)">Disparar esta mensagem no grupo do WhatsApp da banda ao confirmar a pausa</span>
+    </label>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;padding-top:.35rem;border-top:1px solid rgba(200,130,10,.16)">
+      <button type="button" class="btn-ghost" style="padding:.48rem .8rem;font-size:.68rem" onclick="resetModalFullCyclePauseWaMessage()">🔄 Restaurar Texto Padrão</button>
+      <div style="display:flex;gap:.55rem;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn-ghost" style="padding:.55rem 1rem;font-size:.7rem" onclick="closeFullCyclePauseModal()">Cancelar</button>
+        <button type="button" id="btnConfirmFullCyclePauseModal" class="btn" style="padding:.6rem 1.15rem;font-size:.72rem;background:linear-gradient(135deg,#f59e0b,#b45309);color:#0a0804" onclick="confirmFullCyclePauseExecution()">
+          ⏸️ Pausar Ciclo & Enviar WhatsApp
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
@@ -1106,6 +1183,22 @@ const AUDIT_EMAIL = 'juliocereser@gmail.com';
 const FORCE_TIEBREAKER_URL = 'https://us-central1-retorica-b05b3.cloudfunctions.net/admin_force_tiebreaker_top3?token=retorica-force-top3-20260418';
 const INSPECT_PROMOTION_URL = 'https://us-central1-retorica-b05b3.cloudfunctions.net/admin_inspect_promotion?token=retorica-force-top3-20260418';
 const SET_PROMOTION_PAUSE_URL = 'https://us-central1-retorica-b05b3.cloudfunctions.net/admin_set_promotion_pause?token=retorica-force-top3-20260418';
+const SET_FULL_CYCLE_PAUSE_URL = 'https://us-central1-retorica-b05b3.cloudfunctions.net/admin_set_full_cycle_pause?token=retorica-force-top3-20260418';
+const NOTIFY_CYCLE_PAUSE_URL = 'https://us-central1-retorica-b05b3.cloudfunctions.net/admin_notify_cycle_pause?token=retorica-force-top3-20260418';
+const GREEN_API_DIRECT_SEND_URL = 'https://api.green-api.com/waInstance7107582324/sendMessage/e3623df93ba448cc8c707e74f105a4170b0cee5a923f4a5697';
+const GREEN_API_GROUP_CHAT_ID = '120363404256286081@g.us';
+const FULL_CYCLE_WA_MSG_STORAGE_KEY = 'retorica_full_cycle_pause_wa_msg_v1';
+const DEFAULT_FULL_CYCLE_PAUSE_WA_MSG = [
+  '⏸️ *AVISO: CICLO DE SUGESTÕES TEMPORARIAMENTE PAUSADO* 🎸',
+  '',
+  'Galera, todo o ciclo automático de sugestões (promoção de novas músicas, eliminação da lanterna e descartes automáticos) foi *temporariamente pausado* na administração.',
+  '',
+  '🗳️ *Importante:* As *enquetes ativas* NÃO são afetadas e continuam abertas normalmente para votação!',
+  '',
+  'Assim que o ciclo for retomado, avisaremos por aqui. 🤘',
+  '',
+  '👉 *Ver enquetes ativas:* https://betajulio.github.io/site-retorica/enquetes.html'
+].join('\n');
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
@@ -1119,6 +1212,10 @@ let visibleEvents = [];
 let unsubConfig = null;
 let unsubEvents = null;
 let promotionPaused = false;
+let fullCyclePaused = false;
+let fullCycleRemainingMs = null;
+let fullCyclePrePauseSnapshot = null;
+let fullCyclePauseWaMessage = localStorage.getItem(FULL_CYCLE_WA_MSG_STORAGE_KEY) || DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
 let pollReminderPaused = false;
 
 function showToast(msg) {
@@ -1360,43 +1457,550 @@ window.forceTop3Tiebreaker = async () => {
   }
 };
 
+function formatRemainingMsShort(ms) {
+  const num = Number(ms);
+  if (!num || isNaN(num) || num <= 0) return '';
+  const days = Math.floor(num / (86400 * 1000));
+  const hours = Math.floor((num % (86400 * 1000)) / (3600 * 1000));
+  const mins = Math.floor((num % (3600 * 1000)) / (60 * 1000));
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${Math.max(1, mins)}m`;
+}
+
+function updateFullCyclePauseUi(paused) {
+  fullCyclePaused = !!paused;
+  const topBtn = document.getElementById('fullCyclePauseBtn');
+  const bannerCard = document.getElementById('fullCycleBannerCard');
+  const badge = document.getElementById('fullCycleStatusBadge');
+  const bannerDesc = document.getElementById('fullCycleBannerDesc');
+  const bannerBtn = document.getElementById('fullCycleBannerActionBtn');
+
+  const frozenLabel = formatRemainingMsShort(fullCycleRemainingMs);
+  const frozenSuffix = frozenLabel ? ` (cronômetro congelado faltando <strong>${frozenLabel}</strong>)` : ' (cronômetro congelado)';
+
+  if (topBtn) {
+    topBtn.textContent = fullCyclePaused ? '▶️ Retomar TODO o Ciclo' : '⏸️ Pausar TODO o Ciclo';
+    topBtn.style.borderColor = fullCyclePaused ? '#34d399' : '#f59e0b';
+    topBtn.style.color = fullCyclePaused ? '#86efac' : '#fef08a';
+    topBtn.style.background = fullCyclePaused ? 'rgba(16,185,129,.18)' : 'rgba(245,158,11,.14)';
+    topBtn.title = fullCyclePaused
+      ? 'Todo o ciclo está pausado (enquetes ativas não foram afetadas). Clique para retomar todo o ciclo de onde parou.'
+      : 'Pausa de uma só vez todo o ciclo (promoção, lanterna, dislikes automáticos e disparos do ciclo), sem influenciar nas enquetes ativas.';
+  }
+
+  if (bannerCard) {
+    bannerCard.style.borderColor = fullCyclePaused ? 'rgba(251,191,36,.55)' : 'rgba(134,239,172,.32)';
+    bannerCard.style.background = fullCyclePaused
+      ? 'linear-gradient(135deg,rgba(48,30,8,.88),rgba(20,12,6,.96))'
+      : 'linear-gradient(135deg,rgba(16,32,20,.65),rgba(12,16,12,.9))';
+  }
+
+  if (badge) {
+    badge.className = `status-pill ${fullCyclePaused ? 'off' : 'on'}`;
+    badge.style.borderColor = fullCyclePaused ? 'rgba(251,191,36,.55)' : 'rgba(134,239,172,.45)';
+    badge.style.color = fullCyclePaused ? '#fde68a' : '#86efac';
+    badge.style.background = fullCyclePaused ? 'rgba(245,158,11,.18)' : 'rgba(34,197,94,.12)';
+    badge.textContent = fullCyclePaused ? '⏸️ Todo o Ciclo Pausado' : '🟢 Ciclo Completo Ativo';
+  }
+
+  if (bannerDesc) {
+    if (fullCyclePaused) {
+      bannerDesc.innerHTML = `⏸️ <strong>Todo o ciclo está em pausa</strong>${frozenSuffix}: promoção de sugestões, eliminação da lanterna, descarte automático por dislikes e disparos do ciclo estão suspensos. <span style="color:#86efac">✓ <strong>Enquetes ativas não são afetadas</strong> e continuam recebendo votos, lembretes e encerrando normalmente.</span>`;
+    } else {
+      bannerDesc.innerHTML = `Pausa de uma só vez <strong>todo o ciclo</strong> (promoção automática com cronômetro congelado, eliminação periódica da lanterna, descarte automático por dislikes e disparos do ciclo no WhatsApp), <strong>sem influenciar nas enquetes ativas</strong> (que seguem recebendo votos, lembretes e encerrando normalmente).`;
+    }
+  }
+
+  if (bannerBtn) {
+    bannerBtn.textContent = fullCyclePaused ? '▶️ Retomar Todo o Ciclo' : '⏸️ Pausar Todo o Ciclo';
+    bannerBtn.style.borderColor = fullCyclePaused ? '#34d399' : '#f59e0b';
+    bannerBtn.style.color = fullCyclePaused ? '#86efac' : '#fef08a';
+    bannerBtn.style.background = fullCyclePaused ? 'rgba(16,185,129,.2)' : 'rgba(245,158,11,.15)';
+  }
+}
+
 function updatePromotionPauseUi(paused) {
   promotionPaused = !!paused;
   const btn = document.getElementById('promotionPauseBtn');
   if (!btn) return;
-  btn.textContent = promotionPaused ? '▶ Retomar ciclo de sugestões' : '⏸ Pausar ciclo de sugestões';
+  if (fullCyclePaused) {
+    btn.textContent = '⏸ Promoção pausada (Ciclo Todo)';
+    btn.style.borderColor = 'rgba(251,191,36,.4)';
+    btn.style.color = '#fde68a';
+    btn.title = 'Todo o ciclo está pausado. Clique em "Retomar TODO o Ciclo" para reativar.';
+    return;
+  }
+  btn.textContent = promotionPaused ? '▶ Retomar só promoção' : '⏸ Pausar só promoção';
   btn.style.borderColor = promotionPaused ? '#34d399' : '#fbbf24';
   btn.style.color = promotionPaused ? '#a7f3d0' : '#fde68a';
   btn.title = promotionPaused
-    ? 'A contagem das sugestões está pausada; clique para retomar o próximo ciclo de revisão.'
-    : 'Pausa a contagem das sugestões e impede o próximo ciclo automático de revisão.';
+    ? 'Apenas a promoção automática das sugestões está pausada; clique para retomar.'
+    : 'Pausa apenas a promoção automática da sugestão líder (mantendo lanterna e dislikes ativos).';
 }
 
+function syncFullCycleWaMsgInputs(msgText) {
+  const clean = (typeof msgText === 'string' && msgText.trim()) ? msgText : DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
+  fullCyclePauseWaMessage = clean;
+  try { localStorage.setItem(FULL_CYCLE_WA_MSG_STORAGE_KEY, clean); } catch (e) {}
+  const inlineInput = document.getElementById('fullCyclePauseWaMsgInput');
+  if (inlineInput && inlineInput.value !== clean) {
+    inlineInput.value = clean;
+  }
+}
+
+window.onFullCycleWaMsgInput = (val) => {
+  fullCyclePauseWaMessage = val;
+  const statusEl = document.getElementById('fullCycleWaMsgSaveStatus');
+  if (statusEl) {
+    statusEl.textContent = 'Texto editado (será salvo ao clicar em Salvar ou ao Pausar)';
+    statusEl.style.color = 'var(--gold)';
+  }
+};
+
+window.resetFullCyclePauseWaMessage = async () => {
+  syncFullCycleWaMsgInputs(DEFAULT_FULL_CYCLE_PAUSE_WA_MSG);
+  const modalInput = document.getElementById('modalFullCyclePauseWaMsg');
+  if (modalInput) modalInput.value = DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
+  const statusEl = document.getElementById('fullCycleWaMsgSaveStatus');
+  if (statusEl) {
+    statusEl.textContent = 'Modelo padrão restaurado';
+    statusEl.style.color = 'var(--gold)';
+  }
+  try {
+    await setDoc(promotionStateRef, {
+      fullCyclePauseWaMessage: DEFAULT_FULL_CYCLE_PAUSE_WA_MSG,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    if (statusEl) {
+      statusEl.textContent = '✓ Modelo padrão salvo';
+      statusEl.style.color = '#86efac';
+    }
+  } catch (e) {}
+  showToast('🔄 Mensagem padrão restaurada!');
+};
+
+window.resetModalFullCyclePauseWaMessage = () => {
+  const modalInput = document.getElementById('modalFullCyclePauseWaMsg');
+  if (modalInput) modalInput.value = DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
+};
+
+window.saveFullCyclePauseWaMessage = async () => {
+  const inlineInput = document.getElementById('fullCyclePauseWaMsgInput');
+  const raw = (inlineInput ? inlineInput.value : fullCyclePauseWaMessage || '').trim();
+  const statusEl = document.getElementById('fullCycleWaMsgSaveStatus');
+  if (!raw) {
+    showToast('⚠ A mensagem não pode ficar em branco.');
+    return;
+  }
+  syncFullCycleWaMsgInputs(raw);
+  if (statusEl) {
+    statusEl.textContent = 'Salvando mensagem…';
+    statusEl.style.color = 'var(--gold)';
+  }
+  try {
+    await setDoc(promotionStateRef, {
+      fullCyclePauseWaMessage: raw,
+      updatedAt: serverTimestamp(),
+      updatedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin'
+    }, { merge: true });
+    if (statusEl) {
+      statusEl.textContent = '✓ Mensagem salva!';
+      statusEl.style.color = '#86efac';
+      setTimeout(() => {
+        if (statusEl) {
+          statusEl.textContent = 'Disparo automático ativo ao pausar';
+          statusEl.style.color = 'var(--smoke)';
+        }
+      }, 3500);
+    }
+    showToast('✓ Mensagem personalizada de pausa salva com sucesso!');
+  } catch (err) {
+    console.error('saveFullCyclePauseWaMessage error:', err);
+    if (statusEl) {
+      statusEl.textContent = 'Salva localmente';
+      statusEl.style.color = '#fde68a';
+    }
+    showToast('⚠ Erro ao salvar no Firestore (mantida localmente).');
+  }
+};
+
+async function dispatchFullCyclePauseWhatsApp(messageText) {
+  const finalMsg = String(messageText || '').trim() || DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
+
+  // 1. Tenta endpoint oficial da Cloud Function
+  try {
+    const resp = await fetch(NOTIFY_CYCLE_PAUSE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: finalMsg })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.ok !== false) {
+      return { ok: true, via: 'cloud_function', detail: data.detail || 'ok' };
+    }
+  } catch (e) {
+    console.warn('Cloud Function notify_cycle_pause indisponível, usando envio direto:', e);
+  }
+
+  // 2. Fallback direto via Green-API (funciona imediatamente mesmo antes de redeploy da Cloud Function)
+  try {
+    const respDirect = await fetch(GREEN_API_DIRECT_SEND_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatId: GREEN_API_GROUP_CHAT_ID, message: finalMsg })
+    });
+    const dataDirect = await respDirect.json().catch(() => ({}));
+    if (respDirect.ok && !dataDirect.error) {
+      return { ok: true, via: 'green_api_direct', detail: dataDirect.idMessage || 'ok' };
+    }
+  } catch (e2) {
+    console.warn('Envio direto Green-API falhou, acionando gatilho via log:', e2);
+  }
+
+  // 3. Último fallback via gatilho Firestore on_log_created
+  try {
+    await addDoc(collection(db, 'logs'), {
+      action: 'Disparar Aviso Pausa Ciclo',
+      detail: 'Disparo de aviso de pausa do ciclo para o WhatsApp',
+      whatsAppMessage: finalMsg,
+      whatsAppStatus: 'pending',
+      category: 'sugestoes',
+      who: auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin',
+      whoEmail: auth.currentUser?.email || '',
+      ts: serverTimestamp(),
+      tsLocal: new Date().toLocaleString('pt-BR')
+    });
+    return { ok: true, via: 'log_trigger', detail: 'queued' };
+  } catch (e3) {
+    return { ok: false, via: 'none', detail: String(e3?.message || e3) };
+  }
+}
+
+window.sendFullCyclePauseWaMessageNow = async () => {
+  const inlineInput = document.getElementById('fullCyclePauseWaMsgInput');
+  const msg = (inlineInput ? inlineInput.value : fullCyclePauseWaMessage || '').trim() || DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
+  if (!confirm(`Deseja disparar esta mensagem para o grupo do WhatsApp da banda agora?\n\n---\n${msg}`)) return;
+
+  syncFullCycleWaMsgInputs(msg);
+  setDoc(promotionStateRef, { fullCyclePauseWaMessage: msg, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
+
+  showToast('📲 Enviando mensagem para o WhatsApp...');
+  const res = await dispatchFullCyclePauseWhatsApp(msg);
+  if (res.ok) {
+    await addDoc(collection(db, 'logs'), {
+      action: 'Aviso de Pausa do Ciclo Enviado (Manual)',
+      detail: msg.slice(0, 220),
+      whatsAppMessage: msg,
+      whatsAppStatus: 'sent',
+      category: 'sugestoes',
+      who: auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin',
+      whoEmail: auth.currentUser?.email || '',
+      ts: serverTimestamp(),
+      tsLocal: new Date().toLocaleString('pt-BR')
+    }).catch(() => {});
+    showToast('✓ Mensagem enviada para o WhatsApp com sucesso!');
+  } else {
+    showToast('⚠ Falha ao enviar mensagem para o WhatsApp: ' + (res.detail || 'erro'));
+  }
+};
+
+window.openFullCyclePauseModal = () => {
+  const inlineInput = document.getElementById('fullCyclePauseWaMsgInput');
+  const currentMsg = (inlineInput && inlineInput.value.trim())
+    ? inlineInput.value.trim()
+    : (fullCyclePauseWaMessage || DEFAULT_FULL_CYCLE_PAUSE_WA_MSG);
+  const modal = document.getElementById('fullCyclePauseModal');
+  const modalTextarea = document.getElementById('modalFullCyclePauseWaMsg');
+  const sendCheck = document.getElementById('modalFullCycleSendWaCheckbox');
+  if (modalTextarea) modalTextarea.value = currentMsg;
+  if (sendCheck) sendCheck.checked = true;
+  if (modal) modal.classList.remove('hidden');
+};
+
+window.closeFullCyclePauseModal = () => {
+  const modal = document.getElementById('fullCyclePauseModal');
+  if (modal) modal.classList.add('hidden');
+};
+
 async function loadPromotionPauseState() {
+  syncFullCycleWaMsgInputs(fullCyclePauseWaMessage);
+  try {
+    const snap = await getDoc(promotionStateRef);
+    if (snap.exists()) {
+      const st = snap.data() || {};
+      fullCycleRemainingMs = st.fullCycleRemainingMs ?? null;
+      fullCyclePrePauseSnapshot = st.fullCyclePrePauseSnapshot ?? null;
+      if (typeof st.fullCyclePauseWaMessage === 'string' && st.fullCyclePauseWaMessage.trim()) {
+        syncFullCycleWaMsgInputs(st.fullCyclePauseWaMessage);
+      }
+      updateFullCyclePauseUi(st.fullCyclePaused === true);
+      updatePromotionPauseUi(st.promotionPaused === true || st.fullCyclePaused === true);
+      return;
+    }
+  } catch (err) {
+    console.warn('Direct promotionStateRef read warning, falling back to endpoint:', err);
+  }
   try {
     const resp = await fetch(INSPECT_PROMOTION_URL);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || data.ok === false) return;
-    updatePromotionPauseUi(data?.state?.promotionPaused === true);
+    fullCycleRemainingMs = data?.state?.fullCycleRemainingMs ?? null;
+    fullCyclePrePauseSnapshot = data?.state?.fullCyclePrePauseSnapshot ?? null;
+    if (typeof data?.state?.fullCyclePauseWaMessage === 'string' && data.state.fullCyclePauseWaMessage.trim()) {
+      syncFullCycleWaMsgInputs(data.state.fullCyclePauseWaMessage);
+    }
+    updateFullCyclePauseUi(data?.state?.fullCyclePaused === true);
+    updatePromotionPauseUi(data?.state?.promotionPaused === true || data?.state?.fullCyclePaused === true);
   } catch (err) {
     console.error('Promotion pause state error:', err);
   }
 }
 
+async function executeFullCyclePauseChange(nextPaused, options = {}) {
+  const sendWa = options.sendWa !== false;
+  const customWaMsg = (typeof options.waMessage === 'string' && options.waMessage.trim())
+    ? options.waMessage.trim()
+    : (fullCyclePauseWaMessage || DEFAULT_FULL_CYCLE_PAUSE_WA_MSG);
+
+  showToast(nextPaused ? '⏸️ Pausando todo o ciclo...' : '▶️ Retomando todo o ciclo...');
+  const updatedBy = auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin';
+
+  try {
+    const [stateSnap, schedSnap] = await Promise.all([
+      getDoc(promotionStateRef).catch(() => null),
+      getDoc(doc(db, 'config', 'schedules')).catch(() => null)
+    ]);
+    const stateData = (stateSnap && stateSnap.exists()) ? (stateSnap.data() || {}) : {};
+    const schedData = (schedSnap && schedSnap.exists()) ? (schedSnap.data() || {}) : {};
+
+    if (nextPaused) {
+      let remainingMs = (currentPromotionDurationDays || 7) * 86400 * 1000;
+      const nextPromoRaw = stateData.nextPromotionDate || currentNextPromotionDate;
+      const nextPromoDate = nextPromoRaw?.toDate ? nextPromoRaw.toDate() : (nextPromoRaw ? new Date(nextPromoRaw) : null);
+      if (nextPromoDate && !isNaN(nextPromoDate.getTime())) {
+        remainingMs = Math.max(0, nextPromoDate.getTime() - Date.now());
+      }
+
+      const prevWeeklyEnabled = (stateData.weeklyEliminationEnabled !== undefined && stateData.weeklyEliminationEnabled !== null)
+        ? Boolean(stateData.weeklyEliminationEnabled)
+        : (schedData.weekly_elimination?.enabled !== false && currentWeeklyEliminationEnabled !== false);
+      const prevTopEnabled = schedData.top_suggestions?.enabled !== undefined
+        ? (schedData.top_suggestions.enabled !== false)
+        : (currentSchedules?.top_suggestions?.enabled !== false);
+      const prevPromoPaused = stateData.promotionPaused === true && stateData.fullCyclePaused !== true;
+
+      const preSnapshot = (stateData.fullCyclePaused === true && stateData.fullCyclePrePauseSnapshot)
+        ? stateData.fullCyclePrePauseSnapshot
+        : {
+            promotionPaused: prevPromoPaused,
+            weeklyEliminationEnabled: prevWeeklyEnabled,
+            topSuggestionsEnabled: prevTopEnabled
+          };
+
+      syncFullCycleWaMsgInputs(customWaMsg);
+
+      await setDoc(promotionStateRef, {
+        fullCyclePaused: true,
+        fullCyclePausedAt: serverTimestamp(),
+        fullCyclePausedBy: updatedBy,
+        fullCycleRemainingMs: remainingMs,
+        fullCyclePrePauseSnapshot: preSnapshot,
+        fullCyclePauseWaMessage: customWaMsg,
+        promotionPaused: true,
+        promotionPausedAt: serverTimestamp(),
+        weeklyEliminationEnabled: false,
+        updatedAt: serverTimestamp(),
+        updatedBy
+      }, { merge: true });
+
+      const weeklySchedBase = currentSchedules?.weekly_elimination || DEFAULT_SCHEDULES.weekly_elimination;
+      const topSchedBase = currentSchedules?.top_suggestions || DEFAULT_SCHEDULES.top_suggestions;
+      await setDoc(doc(db, 'config', 'schedules'), {
+        weekly_elimination: {
+          enabled: false,
+          time: weeklySchedBase.time || '23:59',
+          days: Array.isArray(weeklySchedBase.days) ? weeklySchedBase.days : [0],
+          weeksInterval: Math.max(1, parseInt(weeklySchedBase.weeksInterval || currentWeeklyEliminationWeeks || 1, 10) || 1),
+          updatedAt: serverTimestamp(),
+          updatedBy
+        },
+        top_suggestions: {
+          enabled: false,
+          time: topSchedBase.time || '15:00',
+          days: Array.isArray(topSchedBase.days) ? topSchedBase.days : [0, 1, 2, 3, 4, 5, 6],
+          updatedAt: serverTimestamp(),
+          updatedBy
+        }
+      }, { merge: true }).catch(err => console.warn('Aviso ao sincronizar config/schedules na pausa do ciclo:', err));
+
+      fullCycleRemainingMs = remainingMs;
+      fullCyclePrePauseSnapshot = preSnapshot;
+      currentWeeklyEliminationEnabled = false;
+      if (currentSchedules?.weekly_elimination) currentSchedules.weekly_elimination.enabled = false;
+      if (currentSchedules?.top_suggestions) currentSchedules.top_suggestions.enabled = false;
+      saveSchedulesToLocalCache();
+
+      updateFullCyclePauseUi(true);
+      updatePromotionPauseUi(true);
+      updatePromotionFlowConfigUi();
+      renderSchedulesCards();
+
+      let waOutcome = null;
+      if (sendWa) {
+        waOutcome = await dispatchFullCyclePauseWhatsApp(customWaMsg);
+      }
+
+      await addDoc(collection(db, 'logs'), {
+        action: 'Todo o Ciclo Pausado',
+        detail: `Pausa completa do ciclo ativada (tempo restante congelado: ${formatRemainingMsShort(remainingMs) || '0m'}).${sendWa ? (waOutcome?.ok ? ' Aviso disparado no WhatsApp.' : ' Falha ao disparar WhatsApp.') : ' Sem envio de WhatsApp.'} Enquetes ativas mantidas sem alteração.`,
+        whatsAppMessage: sendWa ? customWaMsg : '',
+        whatsAppStatus: sendWa ? (waOutcome?.ok ? 'sent' : 'failed') : 'skipped',
+        category: 'sugestoes',
+        who: updatedBy,
+        whoEmail: auth.currentUser?.email || '',
+        ts: serverTimestamp(),
+        tsLocal: new Date().toLocaleString('pt-BR')
+      }).catch(() => {});
+
+      if (sendWa) {
+        showToast(waOutcome?.ok
+          ? '⏸️ Todo o ciclo foi pausado e o aviso foi enviado no WhatsApp!'
+          : '⏸️ Todo o ciclo foi pausado (⚠ houve falha no envio ao WhatsApp).');
+      } else {
+        showToast('⏸️ Todo o ciclo foi pausado! (Enquetes ativas seguem normalmente)');
+      }
+    } else {
+      const preSnapshot = stateData.fullCyclePrePauseSnapshot || fullCyclePrePauseSnapshot || {};
+      const restorePromoPaused = preSnapshot.promotionPaused === true;
+      const restoreWeeklyEnabled = preSnapshot.weeklyEliminationEnabled !== false;
+      const restoreTopEnabled = preSnapshot.topSuggestionsEnabled !== false;
+      const savedRemMs = Number(stateData.fullCycleRemainingMs ?? fullCycleRemainingMs ?? 0);
+
+      let restoredDate;
+      if (!isNaN(savedRemMs) && savedRemMs > 60000) {
+        restoredDate = new Date(Date.now() + savedRemMs);
+      } else {
+        restoredDate = new Date();
+        restoredDate.setDate(restoredDate.getDate() + (currentPromotionDurationDays || 7));
+        restoredDate.setHours(23, 59, 0, 0);
+      }
+
+      await setDoc(promotionStateRef, {
+        fullCyclePaused: false,
+        fullCycleResumedAt: serverTimestamp(),
+        fullCyclePausedBy: updatedBy,
+        fullCycleRemainingMs: null,
+        fullCyclePrePauseSnapshot: null,
+        promotionPaused: restorePromoPaused,
+        promotionResumedAt: serverTimestamp(),
+        weeklyEliminationEnabled: restoreWeeklyEnabled,
+        nextPromotionDate: Timestamp.fromDate(restoredDate),
+        updatedAt: serverTimestamp(),
+        updatedBy
+      }, { merge: true });
+
+      const weeklySchedBase = currentSchedules?.weekly_elimination || DEFAULT_SCHEDULES.weekly_elimination;
+      const topSchedBase = currentSchedules?.top_suggestions || DEFAULT_SCHEDULES.top_suggestions;
+      await setDoc(doc(db, 'config', 'schedules'), {
+        weekly_elimination: {
+          enabled: restoreWeeklyEnabled,
+          time: weeklySchedBase.time || '23:59',
+          days: Array.isArray(weeklySchedBase.days) && weeklySchedBase.days.length ? weeklySchedBase.days : [0],
+          weeksInterval: Math.max(1, parseInt(weeklySchedBase.weeksInterval || currentWeeklyEliminationWeeks || 1, 10) || 1),
+          updatedAt: serverTimestamp(),
+          updatedBy
+        },
+        top_suggestions: {
+          enabled: restoreTopEnabled,
+          time: topSchedBase.time || '15:00',
+          days: Array.isArray(topSchedBase.days) && topSchedBase.days.length ? topSchedBase.days : [0, 1, 2, 3, 4, 5, 6],
+          updatedAt: serverTimestamp(),
+          updatedBy
+        }
+      }, { merge: true }).catch(err => console.warn('Aviso ao restaurar config/schedules na retomada do ciclo:', err));
+
+      fullCycleRemainingMs = null;
+      fullCyclePrePauseSnapshot = null;
+      currentNextPromotionDate = restoredDate;
+      currentWeeklyEliminationEnabled = restoreWeeklyEnabled;
+      if (currentSchedules?.weekly_elimination) currentSchedules.weekly_elimination.enabled = restoreWeeklyEnabled;
+      if (currentSchedules?.top_suggestions) currentSchedules.top_suggestions.enabled = restoreTopEnabled;
+      saveSchedulesToLocalCache();
+
+      updateFullCyclePauseUi(false);
+      updatePromotionPauseUi(restorePromoPaused);
+      updatePromotionFlowConfigUi();
+      renderSchedulesCards();
+
+      await addDoc(collection(db, 'logs'), {
+        action: 'Todo o Ciclo Retomado',
+        detail: `Ciclo completo retomado. Próxima promoção agendada para ${restoredDate.toLocaleDateString('pt-BR')} às ${restoredDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
+        category: 'sugestoes',
+        who: updatedBy,
+        whoEmail: auth.currentUser?.email || '',
+        ts: serverTimestamp(),
+        tsLocal: new Date().toLocaleString('pt-BR')
+      }).catch(() => {});
+
+      showToast('▶️ Todo o ciclo foi retomado com sucesso!');
+    }
+  } catch (err) {
+    console.error('Full cycle pause toggle error:', err);
+    showToast(`⚠ Erro ao ${nextPaused ? 'pausar' : 'retomar'} todo o ciclo: ` + (err.message || err));
+  }
+}
+
+window.confirmFullCyclePauseExecution = async () => {
+  const modalTextarea = document.getElementById('modalFullCyclePauseWaMsg');
+  const sendCheck = document.getElementById('modalFullCycleSendWaCheckbox');
+  const confirmBtn = document.getElementById('btnConfirmFullCyclePauseModal');
+  const msg = (modalTextarea ? modalTextarea.value : fullCyclePauseWaMessage || '').trim() || DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
+  const shouldSendWa = sendCheck ? sendCheck.checked : true;
+
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = '⏳ Pausando e enviando…';
+  }
+  try {
+    await executeFullCyclePauseChange(true, { sendWa: shouldSendWa, waMessage: msg });
+    window.closeFullCyclePauseModal();
+  } finally {
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '⏸️ Pausar Ciclo & Enviar WhatsApp';
+    }
+  }
+};
+
+window.toggleFullCyclePause = async () => {
+  if (!fullCyclePaused) {
+    window.openFullCyclePauseModal();
+    return;
+  }
+  if (!confirm('Deseja RETOMAR TODO O CICLO agora?\n\nO cronômetro da próxima promoção retomará de onde parou e as rotinas automáticas do ciclo (promoção, lanterna, dislikes e disparos) voltarão à configuração anterior.')) {
+    return;
+  }
+  await executeFullCyclePauseChange(false, { sendWa: false });
+};
+
 window.togglePromotionPause = async () => {
+  if (fullCyclePaused) {
+    await window.toggleFullCyclePause();
+    return;
+  }
   const nextPaused = !promotionPaused;
   const action = nextPaused ? 'pausar' : 'retomar';
-  if (!confirm(`Deseja ${action} o ciclo automático de revisão das sugestões?`)) return;
-  showToast(nextPaused ? 'Pausando ciclo de sugestões...' : 'Retomando ciclo de sugestões...');
+  if (!confirm(`Deseja ${action} apenas a promoção automática das sugestões?\n\n(Dica: para pausar promoção + lanterna + dislikes + disparos de uma só vez sem afetar enquetes ativas, use "Pausar TODO o Ciclo").`)) return;
+  showToast(nextPaused ? 'Pausando promoção de sugestões...' : 'Retomando promoção de sugestões...');
   try {
-    const resp = await fetch(`${SET_PROMOTION_PAUSE_URL}&paused=${nextPaused ? 'true' : 'false'}`, { method: 'POST' });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || data.ok === false) {
-      showToast(data?.error || `Não foi possível ${action} o ciclo.`);
-      return;
-    }
-    updatePromotionPauseUi(data?.state?.promotionPaused === true);
-    showToast(nextPaused ? 'Ciclo de sugestões pausado.' : 'Ciclo de sugestões retomado.');
+    const update = { promotionPaused: nextPaused };
+    if (nextPaused) update.promotionPausedAt = serverTimestamp();
+    else update.promotionResumedAt = serverTimestamp();
+    await setDoc(promotionStateRef, update, { merge: true });
+    updatePromotionPauseUi(nextPaused);
+    updatePromotionFlowConfigUi();
+    showToast(nextPaused ? 'Promoção de sugestões pausada.' : 'Promoção de sugestões retomada.');
   } catch (err) {
     console.error('Promotion pause toggle error:', err);
     showToast(`Erro ao ${action} o ciclo.`);
@@ -1500,6 +2104,13 @@ async function loadPromotionFlowConfig() {
       if (data.nextPromotionDate) {
         currentNextPromotionDate = data.nextPromotionDate.toDate ? data.nextPromotionDate.toDate() : new Date(data.nextPromotionDate);
       }
+      fullCycleRemainingMs = data.fullCycleRemainingMs ?? null;
+      fullCyclePrePauseSnapshot = data.fullCyclePrePauseSnapshot ?? null;
+      if (typeof data.fullCyclePauseWaMessage === 'string' && data.fullCyclePauseWaMessage.trim()) {
+        syncFullCycleWaMsgInputs(data.fullCyclePauseWaMessage);
+      }
+      updateFullCyclePauseUi(data.fullCyclePaused === true);
+      updatePromotionPauseUi(data.promotionPaused === true || data.fullCyclePaused === true);
     }
   } catch (err) {
     console.error('loadPromotionFlowConfig error:', err);
@@ -1525,13 +2136,30 @@ function updatePromotionFlowConfigUi() {
 
   if (dislikeInput) dislikeInput.value = currentDislikeThreshold;
   if (durationInput) durationInput.value = currentPromotionDurationDays;
-  if (badgeDislike) badgeDislike.textContent = `${currentDislikeThreshold} dislikes`;
-  if (badgeDuration) badgeDuration.textContent = `${currentPromotionDurationDays} dias`;
+  if (badgeDislike) {
+    if (fullCyclePaused) {
+      badgeDislike.textContent = `⏸ Pausado · ${currentDislikeThreshold} dislikes`;
+      badgeDislike.style.borderColor = 'rgba(251,191,36,.45)';
+      badgeDislike.style.color = '#fde68a';
+      badgeDislike.style.background = 'rgba(245,158,11,.15)';
+    } else {
+      badgeDislike.textContent = `${currentDislikeThreshold} dislikes`;
+      badgeDislike.style.borderColor = 'rgba(248,113,113,.4)';
+      badgeDislike.style.color = '#fca5a5';
+      badgeDislike.style.background = 'rgba(248,113,113,.12)';
+    }
+  }
+  if (badgeDuration) badgeDuration.textContent = fullCyclePaused ? `⏸ Pausado · ${currentPromotionDurationDays} dias` : `${currentPromotionDurationDays} dias`;
 
   if (elimWeeksInput) elimWeeksInput.value = currentWeeklyEliminationWeeks;
 
   if (badgeElim) {
-    if (currentWeeklyEliminationEnabled) {
+    if (fullCyclePaused) {
+      badgeElim.textContent = '⏸ Pausado pelo Ciclo';
+      badgeElim.style.borderColor = 'rgba(251,191,36,.45)';
+      badgeElim.style.color = '#fde68a';
+      badgeElim.style.background = 'rgba(245,158,11,.15)';
+    } else if (currentWeeklyEliminationEnabled) {
       badgeElim.textContent = `Ligado · ${currentWeeklyEliminationWeeks} sem`;
       badgeElim.style.borderColor = 'rgba(134,239,172,.4)';
       badgeElim.style.color = '#86efac';
@@ -1561,7 +2189,10 @@ function updatePromotionFlowConfigUi() {
   }
 
   if (schedElim) {
-    if (currentWeeklyEliminationEnabled) {
+    if (fullCyclePaused) {
+      schedElim.textContent = '⏸️ Suspensa temporariamente (Todo o ciclo está pausado)';
+      schedElim.style.color = '#fde68a';
+    } else if (currentWeeklyEliminationEnabled) {
       const now = new Date();
       const schedDay = (currentSchedules?.weekly_elimination?.days && currentSchedules.weekly_elimination.days[0] !== undefined)
         ? currentSchedules.weekly_elimination.days[0] : 0;
@@ -1581,7 +2212,17 @@ function updatePromotionFlowConfigUi() {
   }
 
   if (lblNextPromo) {
-    if (currentNextPromotionDate && !isNaN(currentNextPromotionDate.getTime())) {
+    if (fullCyclePaused) {
+      const frozenStr = formatRemainingMsShort(fullCycleRemainingMs);
+      lblNextPromo.textContent = frozenStr
+        ? `⏸️ Pausada (congelada faltando ${frozenStr} — retomará de onde parou)`
+        : '⏸️ Pausada (todo o ciclo está em pausa)';
+      lblNextPromo.style.color = '#fde68a';
+    } else if (promotionPaused) {
+      lblNextPromo.textContent = '⏸️ Promoção pausada';
+      lblNextPromo.style.color = '#fde68a';
+    } else if (currentNextPromotionDate && !isNaN(currentNextPromotionDate.getTime())) {
+      lblNextPromo.style.color = 'var(--gold)';
       const diffMs = currentNextPromotionDate.getTime() - Date.now();
       let diffStr = '';
       if (diffMs > 0) {
@@ -1593,6 +2234,7 @@ function updatePromotionFlowConfigUi() {
       }
       lblNextPromo.textContent = `${currentNextPromotionDate.toLocaleDateString('pt-BR')} às ${currentNextPromotionDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} ${diffStr}`;
     } else {
+      lblNextPromo.style.color = 'var(--gold)';
       lblNextPromo.textContent = 'Não agendada';
     }
   }
@@ -1655,6 +2297,7 @@ window.onWeeklyEliminationWeeksChange = (val) => {
     currentWeeklyEliminationWeeks = num;
     if (currentSchedules && currentSchedules.weekly_elimination) {
       currentSchedules.weekly_elimination.weeksInterval = num;
+      renderSchedulesCards();
     }
     updatePromotionFlowConfigUi();
   }
@@ -1695,19 +2338,28 @@ window.savePromotionFlowConfig = async () => {
   if (statusEl) statusEl.textContent = 'Salvando…';
 
   try {
-    await setDoc(promotionStateRef, {
+    const effectiveWeeklyEnabled = fullCyclePaused ? false : currentWeeklyEliminationEnabled;
+    const promoPayload = {
       dislikeThreshold: currentDislikeThreshold,
       promotionDurationDays: currentPromotionDurationDays,
-      weeklyEliminationEnabled: currentWeeklyEliminationEnabled,
+      weeklyEliminationEnabled: effectiveWeeklyEnabled,
       weeklyEliminationWeeks: currentWeeklyEliminationWeeks,
       updatedAt: serverTimestamp(),
       updatedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Admin'
-    }, { merge: true });
+    };
+    if (fullCyclePaused && fullCyclePrePauseSnapshot && typeof fullCyclePrePauseSnapshot === 'object') {
+      fullCyclePrePauseSnapshot = {
+        ...fullCyclePrePauseSnapshot,
+        weeklyEliminationEnabled: currentWeeklyEliminationEnabled
+      };
+      promoPayload.fullCyclePrePauseSnapshot = fullCyclePrePauseSnapshot;
+    }
+    await setDoc(promotionStateRef, promoPayload, { merge: true });
 
     // Sincroniza com config/schedules
     await setDoc(doc(db, 'config', 'schedules'), {
       weekly_elimination: {
-        enabled: currentWeeklyEliminationEnabled,
+        enabled: effectiveWeeklyEnabled,
         weeksInterval: currentWeeklyEliminationWeeks,
         time: currentSchedules?.weekly_elimination?.time || '23:59',
         days: currentSchedules?.weekly_elimination?.days || [0],
@@ -1717,7 +2369,7 @@ window.savePromotionFlowConfig = async () => {
     }, { merge: true }).catch(err => console.warn('Erro ao sincronizar config/schedules:', err));
 
     if (currentSchedules && currentSchedules.weekly_elimination) {
-      currentSchedules.weekly_elimination.enabled = currentWeeklyEliminationEnabled;
+      currentSchedules.weekly_elimination.enabled = effectiveWeeklyEnabled;
       currentSchedules.weekly_elimination.weeksInterval = currentWeeklyEliminationWeeks;
       renderSchedulesCards();
     }
@@ -3973,7 +4625,7 @@ const DEFAULT_SCHEDULES = {
   },
   weekly_elimination: {
     id: 'weekly_elimination',
-    name: 'Eliminação Semanal (Lanterna)',
+    name: 'Eliminação da Lanterna (Menos Votada)',
     icon: '🎯',
     category: 'Sugestões',
     description: 'Remove periodicamente a música com menor pontuação acumulada (likes - dislikes) e notifica no WhatsApp.',
@@ -4180,6 +4832,14 @@ async function loadSchedulesConfig() {
 
 const DAY_NAMES = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
+function getEliminationIntervalLabel(weeks) {
+  const w = Math.max(1, parseInt(weeks, 10) || 1);
+  if (w === 1) return "Semanal";
+  if (w === 2) return "Quinzenal";
+  if (w === 4) return "Mensal";
+  return `A cada ${w} sem`;
+}
+
 function renderSchedulesCards() {
   const container = document.getElementById("schedulesCardsGrid");
   if (!container) return;
@@ -4190,6 +4850,9 @@ function renderSchedulesCards() {
     const isEnabled = item.enabled !== false && (Array.isArray(item.days) ? item.days.length > 0 : true);
     const days = item.days || [];
     const saveStatusText = scheduleSaveStatusMap[key] || "";
+    const weeksInterval = key === "weekly_elimination"
+      ? Math.max(1, parseInt(item.weeksInterval || currentWeeklyEliminationWeeks || 1, 10) || 1)
+      : 1;
     
     let lastRunDisplay = "Nenhum registro ainda";
     if (item.lastRunAt) {
@@ -4209,12 +4872,32 @@ function renderSchedulesCards() {
       lastRunDisplay = `Último: ${item.lastRunDate}`;
     }
 
+    const cycleFrequencyHtml = key === "weekly_elimination" ? `
+          <div style="display:flex;flex-direction:column;gap:.35rem;margin-top:.2rem;padding-top:.45rem;border-top:1px dashed rgba(200,130,10,.18)">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.35rem">
+              <span style="font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--smoke)">Ciclo de Exclusão:</span>
+              <span style="font-size:.66rem;color:var(--gold);font-family:'Cinzel',serif;font-weight:700">${esc(getEliminationIntervalLabel(weeksInterval))} (${weeksInterval} ${weeksInterval === 1 ? "semana" : "semanas"})</span>
+            </div>
+            <div class="sched-days-wrap">
+              ${[
+                { weeks: 1, label: "Semanal (1 sem)" },
+                { weeks: 2, label: "Quinzenal (2 sem)" },
+                { weeks: 4, label: "Mensal (4 sem)" }
+              ].map(opt => `
+                <button type="button" class="sched-day-btn ${(isEnabled && weeksInterval === opt.weeks) ? "active" : ""}" onclick="setScheduleWeeksInterval('${key}', ${opt.weeks})" title="Definir ciclo de exclusão para ${opt.label}">
+                  ${opt.label}
+                </button>
+              `).join("")}
+            </div>
+          </div>
+    ` : "";
+
     return `
       <div class="sched-card ${isEnabled ? "" : "is-disabled"}" id="sched_card_${key}">
         <div class="sched-head">
           <div>
             <div class="sched-title">${item.icon || "⏰"} ${esc(item.name)}</div>
-            <div style="font-size:.66rem;color:var(--amber);margin-top:.2rem;text-transform:uppercase;letter-spacing:.08em">${esc(item.category || "")}</div>
+            <div style="font-size:.66rem;color:var(--amber);margin-top:.2rem;text-transform:uppercase;letter-spacing:.08em">${esc(item.category || "")}${key === "weekly_elimination" ? ` • ${esc(getEliminationIntervalLabel(weeksInterval))}` : ""}</div>
           </div>
           <button type="button" class="sched-status-badge ${isEnabled ? "active" : "paused"}" onclick="toggleScheduleEnabled('${key}')" title="Clique para habilitar ou desabilitar este disparo automático">
             ${isEnabled ? "🟢 Ativo" : "🔴 Desabilitado"}
@@ -4246,6 +4929,7 @@ function renderSchedulesCards() {
               `).join("")}
             </div>
           </div>
+          ${cycleFrequencyHtml}
         </div>
 
         <div class="sched-footer">
@@ -4361,6 +5045,26 @@ window.setAllDaysSchedule = async (key) => {
   await window.saveSingleSchedule(key);
 };
 
+window.setScheduleWeeksInterval = async (key, weeksVal) => {
+  if (!currentSchedules[key]) return;
+  syncScheduleDomTimesIntoState();
+  const w = Math.max(1, parseInt(weeksVal, 10) || 1);
+  currentSchedules[key].weeksInterval = w;
+  currentSchedules[key].enabled = true;
+  if (!Array.isArray(currentSchedules[key].days) || currentSchedules[key].days.length === 0) {
+    currentSchedules[key].days = [...(DEFAULT_SCHEDULES[key]?.days || [0])];
+  }
+  if (key === "weekly_elimination") {
+    currentWeeklyEliminationWeeks = w;
+    currentWeeklyEliminationEnabled = true;
+    const elimInput = document.getElementById("weeklyEliminationWeeksInput");
+    if (elimInput) elimInput.value = w;
+    updatePromotionFlowConfigUi();
+  }
+  renderSchedulesCards();
+  await window.saveSingleSchedule(key);
+};
+
 function shouldResetTodayRun(item) {
   if (!item || !item.time || !item.time.includes(":")) return false;
   const now = new Date();
@@ -4463,8 +5167,9 @@ window.saveSingleSchedule = async (key) => {
     const daysLabel = !entry.enabled || entry.days.length === 0
       ? "Sem disparos"
       : (entry.days.length === 7 ? "Todos os dias" : entry.days.map(d => DAY_NAMES[d]).join(", "));
-    setCardSaveStatus(key, `✓ Salvo às ${nowTime} (${entry.enabled ? "Ativo" : "Desabilitado"} · ${entry.time} · ${daysLabel})`, false);
-    showToast(`✓ ${item.name}: ${entry.enabled ? "Ativo" : "Desabilitado"} · ${entry.time} (${daysLabel})`);
+    const cycleSuffix = key === "weekly_elimination" ? ` · ${getEliminationIntervalLabel(entry.weeksInterval)}` : "";
+    setCardSaveStatus(key, `✓ Salvo às ${nowTime} (${entry.enabled ? "Ativo" : "Desabilitado"} · ${entry.time} · ${daysLabel}${cycleSuffix})`, false);
+    showToast(`✓ ${item.name}: ${entry.enabled ? "Ativo" : "Desabilitado"} · ${entry.time} (${daysLabel}${cycleSuffix})`);
   } else {
     setCardSaveStatus(key, "⚠ Erro ao salvar no banco de dados.", true);
     showToast("⚠ Erro ao salvar agendamento no Firestore.");
