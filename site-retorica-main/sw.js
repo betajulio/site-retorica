@@ -1,4 +1,4 @@
-const CACHE_NAME = 'retorica-v42';
+const CACHE_NAME = 'retorica-v43';
 const ASSETS = [
   './index.html',
   './regras.html',

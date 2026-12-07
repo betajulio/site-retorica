@@ -159,25 +159,25 @@
       }
       .retorica-logo-santa-hat {
         position: absolute;
-        top: -12px;
-        left: -13px;
-        width: 28px;
+        top: -6px;
+        left: -3px;
+        width: 20px;
         height: auto;
-        transform: rotate(-16deg);
+        transform: rotate(-10deg);
         pointer-events: none;
         user-select: none;
-        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+        filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
         z-index: 5;
         transition: transform 0.25s ease;
       }
       .nav-logo:hover .retorica-logo-santa-hat {
-        transform: rotate(-8deg) scale(1.08);
+        transform: rotate(-4deg) scale(1.06);
       }
       @media (max-width: 760px) {
         .retorica-logo-santa-hat {
-          width: 21px;
-          top: -9px;
-          left: -9px;
+          width: 15px;
+          top: -4px;
+          left: -2px;
         }
       }
 
@@ -189,31 +189,21 @@
       }
       .retorica-member-santa-hat {
         position: absolute;
-        top: -16px;
-        right: -10px;
-        width: 48px;
-        height: auto;
-        transform: rotate(12deg);
-        pointer-events: none;
-        user-select: none;
-        z-index: 12;
-        filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
-      }
-      .retorica-hero-band-hat {
-        position: absolute;
-        top: -18px;
-        right: 12%;
-        width: 72px;
+        top: -6px;
+        right: 6px;
+        width: 32px;
         height: auto;
         transform: rotate(10deg);
         pointer-events: none;
         user-select: none;
-        z-index: 15;
-        filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.7));
+        z-index: 12;
+        filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.65));
+      }
+      .retorica-hero-band-hat {
+        display: none !important;
       }
       @media (max-width: 600px) {
-        .retorica-member-santa-hat { width: 38px; top: -13px; right: -8px; }
-        .retorica-hero-band-hat { width: 52px; top: -12px; right: 8%; }
+        .retorica-member-santa-hat { width: 26px; top: -5px; right: 4px; }
       }
 
       /* Luzinhas sutis natalinas abaixo da barra de navegação */
