@@ -3884,6 +3884,32 @@ def get_merged_schedules(db):
         print(f"[SCHEDULES] Erro ao ler config/schedules: {exc}")
     return merged
 
+def claim_schedule_execution(db, key, today_str, source="scheduler"):
+    """Garante atomicamente via transação do Firestore que a rotina execute no máximo 1 vez por dia."""
+    sched_ref = db.collection("config").document("schedules")
+
+    @firestore.transactional
+    def _claim_in_tx(tx):
+        snap = sched_ref.get(transaction=tx)
+        data = (snap.to_dict() or {}) if snap.exists else {}
+        cfg = data.get(key) if isinstance(data.get(key), dict) else {}
+        if cfg.get("lastRunDate") == today_str:
+            return False
+        tx.set(sched_ref, {
+            key: {
+                "lastRunDate": today_str,
+                "lastRunResult": f"running ({source})",
+                "lastClaimedAt": firestore.SERVER_TIMESTAMP,
+            }
+        }, merge=True)
+        return True
+
+    try:
+        return bool(_claim_in_tx(db.transaction()))
+    except Exception as exc:
+        print(f"[{key}] Erro ao adquirir trava atômica de execução ({source}): {exc}")
+        return False
+
 def should_fixed_scheduler_run(db, key, default_time):
     """Verifica se o agendamento fixo deve executar ou se foi pausado/reagendado em config/schedules."""
     now = now_sp()
@@ -3909,6 +3935,10 @@ def should_fixed_scheduler_run(db, key, default_time):
 
     if cfg.get("lastRunDate") == today_str:
         print(f"[{key}] Ignorado no agendamento fixo: já executado hoje ({today_str}).")
+        return False
+
+    if not claim_schedule_execution(db, key, today_str, source="fixed"):
+        print(f"[{key}] Ignorado no agendamento fixo: execução já reivindicada hoje ({today_str}).")
         return False
 
     return True
@@ -4166,6 +4196,10 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
             if in_window:
                 last_run_date = cfg.get("lastRunDate")
                 if last_run_date == today_str:
+                    continue
+
+                if not claim_schedule_execution(db, key, today_str, source="dynamic"):
+                    print(f"[DYNAMIC SCHEDULER] '{key}' já reivindicada/executada hoje ({today_str}); pulando duplicata.")
                     continue
                 
                 print(f"[DYNAMIC SCHEDULER] Disparando '{key}' programada para {time_str}.")
