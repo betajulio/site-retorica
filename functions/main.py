@@ -232,6 +232,9 @@ def ensure_promotion_state(db):
         "pollReminderPaused": False,
         "pollReminderPausedAt": None,
         "pollReminderResumedAt": None,
+        "rehearsalSendPaused": False,
+        "rehearsalSendPausedAt": None,
+        "rehearsalSendResumedAt": None,
     })
     return ref.get()
 
@@ -329,6 +332,19 @@ def is_full_cycle_paused(db, state=None):
         print(f"Erro ao verificar fullCyclePaused: {e}")
     return False
 
+def is_promotion_cycle_paused(db, state=None):
+    """Retorna True se o ciclo de promoção das músicas estiver pausado (promotionPaused ou fullCyclePaused)."""
+    if isinstance(state, dict):
+        return (state.get("fullCyclePaused", False) is True) or (state.get("promotionPaused", False) is True)
+    try:
+        snap = promotion_state_ref(db).get()
+        if snap.exists:
+            data = snap.to_dict() or {}
+            return (data.get("fullCyclePaused", False) is True) or (data.get("promotionPaused", False) is True)
+    except Exception as e:
+        print(f"Erro ao verificar pausa do ciclo de promoção: {e}")
+    return False
+
 def set_promotion_pause(db, paused):
     state_ref = promotion_state_ref(db)
     updates = {
@@ -339,10 +355,7 @@ def set_promotion_pause(db, paused):
     else:
         updates["promotionResumedAt"] = firestore.SERVER_TIMESTAMP
     state_ref.set(updates, merge=True)
-    res_payload = inspect_promotion_state(db)
-    if wa_result is not None:
-        res_payload["waResult"] = wa_result
-    return res_payload
+    return inspect_promotion_state(db)
 
 DEFAULT_FULL_CYCLE_PAUSE_WA_MSG = (
     "⏸️ *AVISO: CICLO DE SUGESTÕES TEMPORARIAMENTE PAUSADO* 🎸\n\n"
@@ -497,6 +510,56 @@ def set_poll_reminder_pause(db, paused):
     state_snap = promotion_state_ref(db).get()
     state = state_snap.to_dict() if state_snap.exists else {}
     return {"ok": True, "pollReminderPaused": bool(paused), "state": state}
+
+def get_rehearsal_send_paused(db, state=None):
+    """Retorna True se o envio de ensaio estiver completamente pausado pelo admin."""
+    if isinstance(state, dict):
+        return state.get("rehearsalSendPaused", False) is True
+    try:
+        snap = promotion_state_ref(db).get()
+        if not snap.exists:
+            return False
+        return (snap.to_dict() or {}).get("rehearsalSendPaused", False) is True
+    except Exception as e:
+        print(f"Erro ao verificar rehearsalSendPaused: {e}")
+        return False
+
+def is_rehearsal_send_paused(db, state=None):
+    return get_rehearsal_send_paused(db, state=state)
+
+def set_rehearsal_send_pause(db, paused, updated_by="Admin"):
+    """Pausa ou retoma completamente todos os envios de ensaio (agendados, manuais e fórum automático)."""
+    should_pause = bool(paused)
+    updates = {
+        "rehearsalSendPaused": should_pause,
+        "updatedAt": firestore.SERVER_TIMESTAMP,
+        "updatedBy": updated_by,
+    }
+    if should_pause:
+        updates["rehearsalSendPausedAt"] = firestore.SERVER_TIMESTAMP
+    else:
+        updates["rehearsalSendResumedAt"] = firestore.SERVER_TIMESTAMP
+    promotion_state_ref(db).set(updates, merge=True)
+
+    try:
+        sched_ref = db.collection("config").document("schedules")
+        sched_snap = sched_ref.get()
+        sched_data = (sched_snap.to_dict() or {}) if sched_snap.exists else {}
+        base_cfg = sched_data.get("tuesday_repertoire") or DEFAULT_SCHEDULES_BACKEND["tuesday_repertoire"]
+        sched_ref.set({
+            "tuesday_repertoire": {
+                **base_cfg,
+                "enabled": not should_pause,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+                "updatedBy": updated_by,
+            }
+        }, merge=True)
+    except Exception as e:
+        print(f"Aviso ao sincronizar tuesday_repertoire em config/schedules: {e}")
+
+    state_snap = promotion_state_ref(db).get()
+    state = state_snap.to_dict() if state_snap.exists else {}
+    return {"ok": True, "rehearsalSendPaused": should_pause, "state": state}
 
 
 def get_active_polls(db):
@@ -1258,14 +1321,54 @@ def get_poll_voter_identifiers(db, poll_id, poll_data):
     return voters_set
 
 
+def get_poll_missing_members(db, poll_id, poll_data, active_members=None):
+    """Retorna a lista de membros ativos que ainda não votaram na enquete."""
+    members = active_members if active_members is not None else get_active_band_members(db)
+    if not members:
+        return []
+    voters_set = get_poll_voter_identifiers(db, poll_id, poll_data)
+    missing = []
+    for m in members:
+        m_uid = str(m.get("uid") or "").strip()
+        m_email = (m.get("email") or "").lower().strip()
+        has_voted = False
+        if m_uid and (m_uid in voters_set or m_uid.lower() in voters_set):
+            has_voted = True
+        elif m_email and m_email in voters_set:
+            has_voted = True
+        if not has_voted:
+            missing.append(m)
+    return missing
+
+
+def poll_has_missing_votes(db, poll_id, poll_data, active_members=None):
+    """Retorna True se houver pelo menos um membro ativo sem voto na enquete."""
+    return len(get_poll_missing_members(db, poll_id, poll_data, active_members=active_members)) > 0
+
+
+def get_active_polls_with_missing_votes(db, active_members=None):
+    """Retorna apenas enquetes ativas que ainda tenham voto faltando de pelo menos um membro ativo."""
+    active_polls = get_active_polls(db)
+    if not active_polls:
+        return []
+    members = active_members if active_members is not None else get_active_band_members(db)
+    if not members:
+        return []
+    pending_polls = []
+    for poll_id, poll_data in active_polls:
+        if poll_has_missing_votes(db, poll_id, poll_data, active_members=members):
+            pending_polls.append((poll_id, poll_data))
+    return pending_polls
+
+
 def build_pending_votes_report_message(db):
     try:
         active_members = get_active_band_members(db)
         if not active_members:
             return None
 
-        full_cycle_paused = is_full_cycle_paused(db)
-        suggestions = [] if full_cycle_paused else get_sorted_suggestions(db)
+        promotion_cycle_paused = is_promotion_cycle_paused(db)
+        suggestions = [] if promotion_cycle_paused else get_sorted_suggestions(db)
         active_polls = get_active_polls(db)
         if not suggestions and not active_polls:
             return None
@@ -1338,29 +1441,33 @@ def build_pending_votes_report_message(db):
             reverse=True
         )
 
-        if full_cycle_paused:
+        if promotion_cycle_paused:
+            all_polls_done = all(m["pendingPolls"] == 0 for m in member_stats)
+            if not active_polls or all_polls_done:
+                return None
             lines = [
                 "🗳️ *RANKING DE VOTOS PENDENTES — ENQUETES ATIVAS* 🎸",
                 f"📊 *Enquetes ativas:* {total_polls} {'enquete' if total_polls == 1 else 'enquetes'}",
-                "⏸️ _Ciclo de sugestões pausado — enquetes ativas seguem normalmente_",
+                "⏸️ _Ciclo de promoção pausado — enquetes ativas com votos pendentes_",
                 ""
             ]
-            all_polls_done = all(m["pendingPolls"] == 0 for m in member_stats)
-            if all_polls_done:
-                lines.append(f"🎉 *Parabéns, banda! Todos os {len(member_stats)} integrantes votaram em 100% das enquetes ativas!*")
-            else:
-                for idx, m in enumerate(member_stats):
-                    pos = f"{idx + 1}º"
-                    name = m["name"]
-                    pending_polls = m["pendingPolls"]
-                    voted_polls = m["votedPolls"]
-                    if pending_polls == 0:
-                        lines.append(f"{pos} 🎉 *{name}* · 100% nas enquetes ({voted_polls}/{total_polls})")
-                    else:
-                        lines.append(f"{pos} ⚠️ *{name}* · 🗳️ *{pending_polls} {'enquete pendente' if pending_polls == 1 else 'enquetes pendentes'}* (votou em {voted_polls}/{total_polls})")
+            for idx, m in enumerate(member_stats):
+                pos = f"{idx + 1}º"
+                name = m["name"]
+                pending_polls = m["pendingPolls"]
+                voted_polls = m["votedPolls"]
+                if pending_polls == 0:
+                    lines.append(f"{pos} 🎉 *{name}* · 100% nas enquetes ({voted_polls}/{total_polls})")
+                else:
+                    lines.append(f"{pos} ⚠️ *{name}* · 🗳️ *{pending_polls} {'enquete pendente' if pending_polls == 1 else 'enquetes pendentes'}* (votou em {voted_polls}/{total_polls})")
             lines.append("")
             lines.append(f"🗳️ *Vote nas enquetes:* {POLLS_URL}")
             return "\n".join(lines).strip()
+
+        all_suggs_done = all(m["pending"] == 0 for m in member_stats)
+        all_polls_done = all(m["pendingPolls"] == 0 for m in member_stats)
+        if not suggestions and all_polls_done:
+            return None
 
         lines = [
             "🎸 *RANKING DE VOTOS PENDENTES* 🗳️",
@@ -1368,9 +1475,6 @@ def build_pending_votes_report_message(db):
             f"📊 *Enquetes ativas:* {total_polls} {'enquete' if total_polls == 1 else 'enquetes'}",
             ""
         ]
-
-        all_suggs_done = all(m["pending"] == 0 for m in member_stats)
-        all_polls_done = all(m["pendingPolls"] == 0 for m in member_stats)
 
         if all_suggs_done and all_polls_done:
             lines.append(f"🎉 *Parabéns, banda! Todos os {len(member_stats)} integrantes votaram em 100% das sugestões e enquetes!*")
@@ -2616,9 +2720,9 @@ def admin_trigger_daily_reminder(req: https_fn.Request) -> https_fn.Response:
 
     db = firestore.client()
     try:
-        active_polls = get_active_polls(db)
+        active_polls = get_active_polls_with_missing_votes(db)
         if not active_polls:
-            return json_response({"ok": True, "message": "Nenhuma enquete ativa no momento.", "sentCount": 0}, 200)
+            return json_response({"ok": True, "message": "Nenhuma enquete ativa com voto pendente de membros.", "sentCount": 0}, 200)
         
         sent_count = 0
         for poll_id, p in active_polls:
@@ -2764,6 +2868,8 @@ def admin_send_curiosidades(req: https_fn.Request) -> https_fn.Response:
     return json_response(result, 200 if result.get("ok") else 500)
 
 def build_tuesday_repertoire_message(db):
+    if is_rehearsal_send_paused(db):
+        return None, "Envio de ensaio está pausado pelo admin."
     sat_iso = get_next_saturday_iso()
     if is_rehearsal_cancelled(db, sat_iso):
         return None, f"Ensaio de {sat_iso} está marcado como cancelado."
@@ -2777,6 +2883,28 @@ def build_tuesday_repertoire_message(db):
     txt = "\n".join([f"#{i+1} — *{m.get('song')}* ({m.get('artist')})" for i, m in enumerate(tab0)])
     msg = f"🎸 *REPERTÓRIO DO ENSAIO — SÁBADO ({sat_date})*\n\n{txt}\n\nEstudem, pessoal! 🤘{SETLIST_FOOTER}"
     return msg, None
+
+@https_fn.on_request()
+def admin_set_rehearsal_send_pause(req: https_fn.Request) -> https_fn.Response:
+    """Pausa ou retoma completamente os envios de ensaio (agendados, manuais e fórum automático)."""
+    if req.method == "OPTIONS":
+        return json_response({}, 204)
+    token = (req.args.get("token") or req.headers.get("x-admin-token") or "").strip()
+    if token != PROMOTION_ADMIN_TOKEN:
+        return json_response({"ok": False, "error": "unauthorized"}, 403)
+
+    payload = req.get_json(silent=True) or {} if req.method == "POST" else {}
+    raw_paused = str(req.args.get("paused") if req.args.get("paused") is not None else payload.get("paused", "")).strip().lower()
+    if raw_paused not in ("true", "false", "1", "0", "yes", "no"):
+        return json_response({"ok": False, "error": "Parâmetro paused deve ser true ou false."}, 400)
+    updated_by = str(req.args.get("by") or payload.get("updatedBy") or "Admin").strip()
+
+    db = firestore.client()
+    try:
+        result = set_rehearsal_send_pause(db, raw_paused in ("true", "1", "yes"), updated_by=updated_by)
+        return json_response(result, 200)
+    except Exception as exc:
+        return json_response({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
 
 @https_fn.on_request()
 def admin_trigger_tuesday_repertoire(req: https_fn.Request) -> https_fn.Response:
@@ -3593,6 +3721,10 @@ def on_log_created(event: firestore_fn.Event[firestore_fn.DocumentSnapshot | Non
     # B. Disparo Manual da Lista de Ensaio
     elif action == "Disparar Zap Ensaio":
         db = firestore.client()
+        if is_rehearsal_send_paused(db):
+            print("[ZAP ENSAIO] Disparo ignorado: envio de ensaio pausado pelo admin.")
+            update_log_delivery_status(db, log_id, "skipped", "Envio de ensaio pausado pelo admin")
+            return
         doc = db.collection("setlists").document("data").get()
         if doc.exists:
             tab0 = doc.to_dict().get("tab0", [])
@@ -3806,10 +3938,10 @@ def daily_reminder(event: scheduler_fn.ScheduledEvent) -> None:
         if get_poll_reminder_paused(db):
             print("Lembrete diário de enquete ignorado: lembretes pausados pelo admin.")
             return
-        active_polls = get_active_polls(db)
+        active_polls = get_active_polls_with_missing_votes(db)
         if not active_polls:
-            print("Lembrete diário de enquete ignorado: nenhuma enquete ativa no momento.")
-            record_schedule_execution(db, "daily_reminder", True, "Nenhuma enquete ativa")
+            print("Lembrete diário de enquete ignorado: nenhuma enquete ativa com voto pendente de membros.")
+            record_schedule_execution(db, "daily_reminder", True, "Nenhuma enquete com voto pendente")
             return
         result_ok = False
         for poll_id, p in active_polls:
@@ -3827,6 +3959,10 @@ def tuesday_repertoire(event: scheduler_fn.ScheduledEvent) -> None:
     db = firestore.client()
     if not should_fixed_scheduler_run(db, "tuesday_repertoire", "14:00"):
         return
+    if is_rehearsal_send_paused(db):
+        print("[REPERTÓRIO TERÇA] Disparo ignorado: envio de ensaio pausado pelo admin.")
+        record_schedule_execution(db, "tuesday_repertoire", True, "Envio de ensaio pausado pelo admin")
+        return
 
     msg, err = build_tuesday_repertoire_message(db)
     if not msg:
@@ -3843,6 +3979,10 @@ def open_rehearsal_forum(event: scheduler_fn.ScheduledEvent) -> None:
     db = firestore.client()
     sat_iso = get_next_saturday_iso()
     sat_str = get_next_saturday_str()
+
+    if is_rehearsal_send_paused(db):
+        print("Fórum automático não criado: envio de ensaio está pausado pelo admin.")
+        return
 
     if is_rehearsal_cancelled(db, sat_iso):
         print(f"Fórum automático não criado: ensaio de {sat_iso} está cancelado.")
@@ -3891,10 +4031,14 @@ def poll_monitor(event: scheduler_fn.ScheduledEvent) -> None:
     if reminder_paused:
         print("Lembretes de enquete (24h/1h) ignorados: pausados pelo admin.")
     else:
+        active_members = get_active_band_members(db)
         expiring_24h = db.collection("polls").where("deadline", ">", (now + timedelta(hours=23)).isoformat()).where("deadline", "<=", (now + timedelta(hours=24)).isoformat()).stream()
         for doc in expiring_24h:
             p = doc.to_dict() or {}
             if p.get("closed") is True:
+                continue
+            if not poll_has_missing_votes(db, doc.id, p, active_members=active_members):
+                print(f"Lembrete 24h ignorado ({doc.id}): todos os membros ativos já votaram.")
                 continue
             send_wa_message(build_poll_reminder_message(p, header_title="⏳ *FALTAM 24 HORAS!*"))
 
@@ -3903,6 +4047,9 @@ def poll_monitor(event: scheduler_fn.ScheduledEvent) -> None:
         for doc in expiring_1h:
             p = doc.to_dict() or {}
             if p.get("closed") is True:
+                continue
+            if not poll_has_missing_votes(db, doc.id, p, active_members=active_members):
+                print(f"Lembrete 1h ignorado ({doc.id}): todos os membros ativos já votaram.")
                 continue
             send_wa_message(build_poll_reminder_message(p, header_title="⚠️ *ÚLTIMA CHAMADA (1 HORA)!*"))
 
@@ -3925,8 +4072,9 @@ def daily_top_suggestions(event: scheduler_fn.ScheduledEvent) -> None:
     try:
         if not should_fixed_scheduler_run(db, "top_suggestions", "15:00"):
             return
-        if is_full_cycle_paused(db):
-            print("[TOP SUGESTÕES] Ignorado: todo o ciclo está pausado na Auditoria.")
+        if is_promotion_cycle_paused(db):
+            print("[TOP SUGESTÕES] Ignorado: ciclo de promoção está pausado na Auditoria.")
+            record_schedule_execution(db, "top_suggestions", True, "Ciclo de promoção pausado na Auditoria")
             return
         msg = build_top_suggestions_message(db)
         if not msg:
@@ -3968,8 +4116,10 @@ def daily_pending_votes_report(event: scheduler_fn.ScheduledEvent) -> None:
             return
         msg = build_pending_votes_report_message(db)
         if not msg:
-            print("[REPORT PENDENTES] Nenhuma sugestão encontrada.")
-            record_schedule_execution(db, "pending_votes_report", False, "Nenhuma sugestão encontrada")
+            promo_paused = is_promotion_cycle_paused(db)
+            detail = "Ciclo de promoção pausado (sem enquetes com votos pendentes)" if promo_paused else "Sem votos pendentes"
+            print(f"[REPORT PENDENTES] Disparo ignorado: {detail}.")
+            record_schedule_execution(db, "pending_votes_report", True, detail)
             return
         result = send_wa_message(msg)
         record_schedule_execution(db, "pending_votes_report", bool(result.get("ok")), result.get("detail", ""))
@@ -4024,9 +4174,9 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
                 should_run = True
                 try:
                     if key == "top_suggestions":
-                        if is_full_cycle_paused(db):
+                        if is_promotion_cycle_paused(db):
                             result_ok = True
-                            detail = "Todo o ciclo pausado na Auditoria"
+                            detail = "Ciclo de promoção pausado na Auditoria"
                         else:
                             msg = build_top_suggestions_message(db)
                             if msg:
@@ -4042,8 +4192,9 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
                             result_ok = r.get("ok", False)
                             detail = r.get("detail", "")
                         else:
-                            result_ok = is_full_cycle_paused(db)
-                            detail = "Ciclo pausado (sem enquetes ativas)" if is_full_cycle_paused(db) else "Nenhuma sugestão ativa"
+                            promo_paused = is_promotion_cycle_paused(db)
+                            result_ok = True
+                            detail = "Ciclo de promoção pausado (sem enquetes com votos pendentes)" if promo_paused else "Sem votos pendentes"
                     elif key == "weekly_ranking":
                         msg = build_weekly_member_ranking_message(db)
                         if msg:
@@ -4057,16 +4208,20 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
                         result_ok = r.get("ok", False)
                         detail = r.get("detail", "")
                     elif key == "tuesday_repertoire":
-                        msg, err = build_tuesday_repertoire_message(db)
-                        if msg:
-                            r = send_wa_message(msg)
-                            result_ok = r.get("ok", False)
-                            detail = r.get("detail", "")
+                        if is_rehearsal_send_paused(db):
+                            result_ok = True
+                            detail = "Envio de ensaio pausado pelo admin"
                         else:
-                            detail = err or "Lista do ensaio vazia"
+                            msg, err = build_tuesday_repertoire_message(db)
+                            if msg:
+                                r = send_wa_message(msg)
+                                result_ok = r.get("ok", False)
+                                detail = r.get("detail", "")
+                            else:
+                                detail = err or "Lista do ensaio vazia"
                     elif key == "daily_reminder":
                         if not get_poll_reminder_paused(db):
-                            active_polls = get_active_polls(db)
+                            active_polls = get_active_polls_with_missing_votes(db)
                             if active_polls:
                                 for poll_id, p in active_polls:
                                     msg = build_poll_reminder_message(p, header_title="📢 *LEMBRETE DE ENQUETE ATIVA!*")
@@ -4074,7 +4229,7 @@ def dynamic_schedule_dispatcher(event: scheduler_fn.ScheduledEvent) -> None:
                                     result_ok = result_ok or r.get("ok", False)
                             else:
                                 result_ok = True
-                                detail = "Nenhuma enquete ativa"
+                                detail = "Nenhuma enquete com voto pendente"
                         else:
                             result_ok = True
                             detail = "Lembretes pausados"

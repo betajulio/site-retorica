@@ -603,6 +603,7 @@ window.__retoricaBootStart = performance.now();
           <span class="badge" style="border-color:rgba(239,68,68,.4);color:#fca5a5;background:rgba(239,68,68,.1)">Atenção</span>
         </div>
         <div class="admin-btn-grid">
+          <button id="rehearsalSendPauseBtn" class="btn-ghost" style="border-color:#fbbf24;color:#fde68a" onclick="toggleRehearsalSendPause()" title="Pausa completamente todos os envios de ensaio (disparo semanal no WhatsApp, envios manuais e abertura automática do fórum de ensaio)">⏸ Pausar envio de ensaio</button>
           <button class="btn-ghost" style="border-color:#f87171;color:#fca5a5" onclick="cancelThisWeeksRehearsal()" title="Cancela o ensaio da semana atual no site e avisa os membros">🚫 Cancelar Ensaio da Semana</button>
           <button class="btn-danger" onclick="confirmClearLogs()" title="Exclui o histórico de logs acumulados no Firestore">🗑 Limpar todos os logs</button>
         </div>
@@ -1299,6 +1300,7 @@ let fullCycleRemainingMs = null;
 let fullCyclePrePauseSnapshot = null;
 let fullCyclePauseWaMessage = localStorage.getItem(FULL_CYCLE_WA_MSG_STORAGE_KEY) || DEFAULT_FULL_CYCLE_PAUSE_WA_MSG;
 let pollReminderPaused = false;
+let rehearsalSendPaused = false;
 
 function showToast(msg) {
   const toast = document.getElementById('toast');
@@ -1617,8 +1619,8 @@ function updatePromotionPauseUi(paused) {
   btn.style.borderColor = promotionPaused ? '#34d399' : '#fbbf24';
   btn.style.color = promotionPaused ? '#a7f3d0' : '#fde68a';
   btn.title = promotionPaused
-    ? 'Apenas a promoção automática das sugestões está pausada; clique para retomar.'
-    : 'Pausa apenas a promoção automática da sugestão líder (mantendo lanterna e dislikes ativos).';
+    ? 'A promoção automática das sugestões e os disparos de WhatsApp do ciclo de promoção estão pausados (novas sugestões continuam notificando); clique para retomar.'
+    : 'Pausa a promoção automática da sugestão líder e os disparos de WhatsApp do ciclo de promoção (mantendo novas sugestões, lanterna e dislikes ativos).';
 }
 
 function syncFullCycleWaMsgInputs(msgText) {
@@ -2129,6 +2131,81 @@ window.togglePollReminderPause = async () => {
   }
 };
 
+function updateRehearsalSendPauseUi(paused) {
+  rehearsalSendPaused = !!paused;
+  const btn = document.getElementById('rehearsalSendPauseBtn');
+  if (!btn) return;
+  btn.textContent = rehearsalSendPaused ? '▶ Retomar envio de ensaio' : '⏸ Pausar envio de ensaio';
+  btn.style.borderColor = rehearsalSendPaused ? '#34d399' : '#fbbf24';
+  btn.style.color = rehearsalSendPaused ? '#a7f3d0' : '#fde68a';
+  btn.style.background = rehearsalSendPaused ? 'rgba(16,185,129,.18)' : '';
+  btn.title = rehearsalSendPaused
+    ? 'Todos os envios de ensaio estão completamente pausados (disparo de terça no WhatsApp, envios manuais e fórum automático); clique para retomar.'
+    : 'Pausa completamente todos os envios de ensaio (disparo semanal no WhatsApp, envios manuais e abertura automática do fórum de ensaio).';
+}
+
+async function loadRehearsalSendPauseState() {
+  try {
+    const snap = await getDoc(promotionStateRef);
+    if (!snap.exists()) return;
+    updateRehearsalSendPauseUi(snap.data()?.rehearsalSendPaused === true);
+  } catch (err) {
+    console.error('Rehearsal send pause state error:', err);
+  }
+}
+
+window.toggleRehearsalSendPause = async () => {
+  const nextPaused = !rehearsalSendPaused;
+  const action = nextPaused ? 'pausar' : 'retomar';
+  if (!confirm(`Deseja ${action} COMPLETAMENTE o envio de ensaio?\n\nIsto afeta: disparo automático semanal do repertório do ensaio no WhatsApp, envios manuais da lista de ensaio e abertura automática do fórum de ensaio.`)) return;
+  showToast(nextPaused ? 'Pausando envio de ensaio...' : 'Retomando envio de ensaio...');
+  const updatedBy = auth.currentUser?.displayName || auth.currentUser?.email || 'Master Admin';
+  try {
+    const update = {
+      rehearsalSendPaused: nextPaused,
+      updatedAt: serverTimestamp(),
+      updatedBy
+    };
+    if (nextPaused) update.rehearsalSendPausedAt = serverTimestamp();
+    else update.rehearsalSendResumedAt = serverTimestamp();
+    await setDoc(promotionStateRef, update, { merge: true });
+
+    const repSchedBase = currentSchedules?.tuesday_repertoire || DEFAULT_SCHEDULES.tuesday_repertoire;
+    await setDoc(doc(db, 'config', 'schedules'), {
+      tuesday_repertoire: {
+        enabled: !nextPaused,
+        time: repSchedBase.time || '14:00',
+        days: Array.isArray(repSchedBase.days) && repSchedBase.days.length ? repSchedBase.days : [2],
+        updatedAt: serverTimestamp(),
+        updatedBy
+      }
+    }, { merge: true }).catch(err => console.warn('Aviso ao sincronizar tuesday_repertoire em config/schedules:', err));
+
+    if (currentSchedules?.tuesday_repertoire) {
+      currentSchedules.tuesday_repertoire.enabled = !nextPaused;
+      saveSchedulesToLocalCache();
+      renderSchedulesCards();
+    }
+
+    updateRehearsalSendPauseUi(nextPaused);
+    await addDoc(collection(db, 'logs'), {
+      action: nextPaused ? 'Envio de Ensaio Pausado' : 'Envio de Ensaio Retomado',
+      detail: nextPaused
+        ? 'Envio de ensaio completamente pausado (agendamentos, disparos manuais e fórum automático).'
+        : 'Envio de ensaio retomado normalmente.',
+      category: 'setlist',
+      who: updatedBy,
+      whoEmail: auth.currentUser?.email || '',
+      ts: serverTimestamp(),
+      tsLocal: new Date().toLocaleString('pt-BR')
+    }).catch(() => {});
+    showToast(nextPaused ? '⏸️ Envio de ensaio pausado completamente.' : '▶️ Envio de ensaio retomado.');
+  } catch (err) {
+    console.error('Rehearsal send pause toggle error:', err);
+    showToast(`Erro ao ${action} o envio de ensaio.`);
+  }
+};
+
 window.confirmClearLogs = () => {
   if (!confirm('Tem certeza? Isso vai apagar TODOS os logs permanentemente. Esta ação não pode ser desfeita.')) return;
   clearAllLogs();
@@ -2193,6 +2270,7 @@ async function loadPromotionFlowConfig() {
       }
       updateFullCyclePauseUi(data.fullCyclePaused === true);
       updatePromotionPauseUi(data.promotionPaused === true || data.fullCyclePaused === true);
+      updateRehearsalSendPauseUi(data.rehearsalSendPaused === true);
     }
   } catch (err) {
     console.error('loadPromotionFlowConfig error:', err);
@@ -2976,6 +3054,10 @@ window.runDuplicateSuggestionsCleanup = async () => {
 };
 
 window.triggerManualRehearsalZap = async () => {
+  if (rehearsalSendPaused) {
+    showToast('⏸️ O envio de ensaio está pausado. Retome o envio de ensaio antes de disparar.');
+    return;
+  }
   if (!confirm('Deseja enviar a lista do "Ensaio Atual" para o WhatsApp agora?')) return;
 
   showToast('Disparando WhatsApp...');
@@ -3465,6 +3547,7 @@ onAuthStateChanged(auth, async user => {
   loadGalleryConfig();
   loadPromotionPauseState();
   loadPollReminderPauseState();
+  loadRehearsalSendPauseState();
   loadPromotionFlowConfig();
   loadMembersForLinking();
   loadMembersOrderList();
@@ -4756,7 +4839,7 @@ const DEFAULT_SCHEDULES = {
     name: 'Lembrete de Enquetes Ativas',
     icon: '📢',
     category: 'Enquetes',
-    description: 'Lembrete automático avisando que há enquetes abertas aguardando votação.',
+    description: 'Lembrete automático disparado apenas quando há enquetes abertas com voto faltando de algum membro.',
     time: '14:10',
     days: [0, 1, 2, 3, 4, 5, 6],
     enabled: true,
